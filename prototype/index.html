@@ -835,7 +835,7 @@
       const TIP_MIN = 16;             // đầu nét 6 màu ngắn nhất (đơn vị khung vẽ)
       const TIP_TRAIL_MS = 15;        // đầu nét dài bằng quãng bút vừa đi trong 15ms: bút càng nhanh, đầu nét càng dài
       const TIP_COLORS = ['#e8111b', '#ff8a00', '#ffd400', '#12b03c', '#1d4fe0', '#7b2fbf'];
-      const PAUSE_AFTER_WRITE = 200;  // nghỉ bao lâu (ms) trước khi các sợi màu luồn qua
+      const PAUSE_AFTER_WRITE = 0;    // nghỉ bao lâu (ms) trước khi các sợi màu luồn qua: 0 = chạy ngay khi viết xong nét "d"
       const WEAVE_MS = 1600;          // thời gian các sợi màu trượt qua chữ
       const THREAD_COUNT = 6;         // số sợi màu
       const THREAD_COLORS = typeof COLORS !== 'undefined' ? COLORS : TIP_COLORS; // màu của nền nét vẽ
