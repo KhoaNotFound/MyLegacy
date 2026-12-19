@@ -442,7 +442,7 @@
   <script>
     /*
      * TỰA ĐỀ: LỚN ↔ GỌN
-     * Ở đầu trang: tựa đề phóng to, nằm giữa phần tờ giấy đang thấy.
+     * Ở đầu trang: tựa đề phóng to, nằm giữa cửa sổ trình duyệt (vẫn trên tờ giấy).
      * Vừa cuộn xuống (quá COMPACT_AT px): tựa đề thu nhỏ, trượt về góc trái trên.
      * Cuộn về đầu trang: tựa đề phóng to, trở lại giữa.
      * Tốc độ trượt tỉ lệ với tốc độ cuộn lúc đó: cuộn nhanh thì trượt nhanh, cuộn chậm
@@ -471,16 +471,17 @@
       let running = false, lastFrame = 0;
 
       // Tính phép phóng to + dời chỗ để tựa đề (đang ở góc trái)
-      // nằm giữa phần tờ giấy thấy được khi ở đầu trang.
+      // nằm giữa cửa sổ trình duyệt khi ở đầu trang (ngang: giữa tờ giấy = giữa cửa sổ;
+      // dọc: giữa chiều cao cửa sổ, chứ không phải giữa phần tờ giấy thấy được).
       function measure() {
         const t = title.getBoundingClientRect();      // khung luôn ở cỡ GỌN, không bị đổi cỡ
         box = { w: t.width, h: t.height };
         const m = masthead.getBoundingClientRect();
         const r = page.getBoundingClientRect();
-        const visible = window.innerHeight - page.offsetTop;
         hero = {
           dx: (r.left + r.width / 2) - (t.left + t.width / 2),
-          dy: visible / 2 - (t.top - m.top + t.height / 2),
+          // tâm tựa đề lúc ở đầu trang (tính từ đỉnh cửa sổ) = page.offsetTop + (t.top - m.top) + nửa cao
+          dy: window.innerHeight / 2 - page.offsetTop - (t.top - m.top + t.height / 2),
           s: Math.min(HERO_SCALE, (r.width * HERO_MAX_WIDTH) / t.width),
         };
         apply();
