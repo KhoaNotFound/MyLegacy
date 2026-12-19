@@ -500,17 +500,45 @@
         art.style.transform = k ? `translate(${tx}px, ${ty}px)` : '';
       }
 
-      function onScroll() {
+      /*
+       * Đo tốc độ cuộn từ 2 nguồn:
+       *  - trang thực sự cuộn (sự kiện scroll);
+       *  - thao tác của tay: lăn chuột, vuốt touchpad, vuốt màn hình.
+       * Nguồn thứ hai cần thiết ở đầu trang: cuộn ngược lên chạm đầu trang thì trang
+       * không cuộn được nữa, nhưng tay vẫn đang lăn; tựa đề phóng to theo tốc độ tay.
+       * `firstGap`: một cú lăn đơn lẻ (sau lúc nghỉ) được coi như kéo dài chừng ấy ms.
+       */
+      const lastAt = {};
+      function feel(kind, distance, firstGap) {
         const now = performance.now();
-        const dt = now - lastScrollAt > 100 ? 16.67 : Math.max(now - lastScrollAt, 1);
-        speed = Math.abs(window.scrollY - lastY) / dt;
-        lastY = window.scrollY;
+        const dt = now - (lastAt[kind] || -1e9) > 100 ? firstGap : Math.max(now - lastAt[kind], 1);
+        lastAt[kind] = now;
+        const v = Math.abs(distance) / dt;
+        // Cuộn trang và lăn chuột cùng báo về trong một khoảnh khắc: lấy tốc độ lớn hơn
+        speed = now - lastScrollAt < 5 ? Math.max(speed, v) : v;
         lastScrollAt = now;
         if (!running) {
           running = true;
           lastFrame = 0;
           requestAnimationFrame(tick);
         }
+      }
+
+      function onScroll() {
+        feel('scroll', window.scrollY - lastY, 16.67);
+        lastY = window.scrollY;
+      }
+
+      function onWheel(e) {
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+        feel('wheel', e.deltaY * unit, 100);
+      }
+
+      let touchY = null;
+      function onTouchMove(e) {
+        const y = e.touches[0].clientY;
+        if (touchY !== null) feel('touch', y - touchY, 16.67);
+        touchY = y;
       }
 
       function tick(now) {
@@ -530,6 +558,9 @@
 
       measure();
       window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('wheel', onWheel, { passive: true });
+      window.addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+      window.addEventListener('touchmove', onTouchMove, { passive: true });
       window.addEventListener('resize', measure);
     })();
   </script>
