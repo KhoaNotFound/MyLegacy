@@ -746,7 +746,9 @@
       const WRITE_MS = 1000;          // viết xong cả chữ trong bao lâu (ms)
       const PEN_LIFT = 15;            // nghỉ giữa hai nét (ms), như lúc nhấc bút
       const STROKE = 10;              // độ dày nét chữ (đơn vị khung vẽ; chữ hoa cao 70) — khớp CSS .ink
-      const TIP_LEN = 12;             // độ dài đầu nét 6 màu
+      const WRITE_EASE = 0.7;         // nhịp viết: 0 = đều; càng gần 1 thì đầu và cuối càng nhanh, giữa càng chậm
+      const TIP_MIN = 16;             // đầu nét 6 màu ngắn nhất (đơn vị khung vẽ)
+      const TIP_TRAIL_MS = 15;        // đầu nét dài bằng quãng bút vừa đi trong 15ms: bút càng nhanh, đầu nét càng dài
       const TIP_COLORS = ['#e8111b', '#ff8a00', '#ffd400', '#12b03c', '#1d4fe0', '#7b2fbf'];
       const PAUSE_AFTER_WRITE = 200;  // nghỉ bao lâu (ms) trước khi các sợi màu luồn qua
       const WEAVE_MS = 1600;          // thời gian các sợi màu trượt qua chữ
@@ -754,6 +756,18 @@
       const THREAD_COLORS = typeof COLORS !== 'undefined' ? COLORS : TIP_COLORS; // màu của nền nét vẽ
       const THREAD_WIDTH = 3;         // độ dày sợi (px trên màn hình), giống nền
       const GAP_WIDTH = 2.5;          // bề rộng khe trắng hai bên sợi khi sợi nằm trên (px)
+
+      // Trong lúc các sợi luồn qua, chữ "phình" ra một chút, phát sáng neon và nhạt dần
+      // từ đen sang xám (như loãng đi khi thể tích tăng). Khi giao diện hiện ra, chữ trở lại như cũ.
+      const SWELL_SCALE = 1.05;       // chữ to thêm 5%
+      const SWELL_STROKE = 2.5;       // nét dày thêm (đơn vị khung vẽ; nét gốc dày 10)
+      const SWELL_MS = 200;           // phình ra trong bao lâu (nhanh)
+      const GRAY = [140, 140, 140];   // màu xám cuối cùng (đỏ, lục, lam)
+      const INK_RGB = [26, 26, 26];   // màu mực gốc, trùng --ink
+      const NEON_NEAR = '#b9bec0';    // ánh neon sát chữ: xám sáng
+      const NEON_FAR = '#83d7ea';     // ánh neon toả rộng ra ngoài: xanh lơ nhạt
+      const NEON_IN_MS = 400;         // ánh neon sáng dần lên trong bao lâu
+      const SETTLE_MS = 900;          // trở lại như cũ trong bao lâu (cùng lúc giao diện hiện ra)
 
       /*
        * Bộ chữ nét đơn. Toạ độ trong khung vẽ: chân chữ y = 100, đỉnh chữ hoa y = 30,
@@ -871,6 +885,29 @@
       const WEAVE_FROM = BOX.x0 - 90, WEAVE_TO = BOX.x1 + 90;
 
       for (const t of threads) t.back = makePath('thread', t.color);       // phần sợi nằm dưới chữ
+      // Bộ lọc neon: làm nhoè hình chữ thành 2 quầng sáng, đặt dưới nét chữ:
+      // quầng hẹp màu NEON_NEAR sát chữ, quầng rộng màu NEON_FAR toả ra ngoài
+      const svgEl = (tag, attrs, parent) => {
+        const el = document.createElementNS(NS, tag);
+        for (const k in attrs) el.setAttribute(k, attrs[k]);
+        parent.appendChild(el);
+        return el;
+      };
+      const defs = svgEl('defs', {}, svg);
+      const neon = svgEl('filter', { id: 'title-neon', x: '-20%', y: '-80%', width: '140%', height: '260%' }, defs);
+      svgEl('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: 2.5, result: 'nearBlur' }, neon);
+      svgEl('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: 7, result: 'farBlur' }, neon);
+      const neonFloods = [
+        svgEl('feFlood', { 'flood-color': NEON_FAR, 'flood-opacity': 0, result: 'farColor' }, neon),
+        svgEl('feFlood', { 'flood-color': NEON_NEAR, 'flood-opacity': 0, result: 'nearColor' }, neon),
+      ];
+      svgEl('feComposite', { in: 'farColor', in2: 'farBlur', operator: 'in', result: 'farGlow' }, neon);
+      svgEl('feComposite', { in: 'nearColor', in2: 'nearBlur', operator: 'in', result: 'nearGlow' }, neon);
+      const outMerge = svgEl('feMerge', {}, neon);
+      svgEl('feMergeNode', { in: 'farGlow' }, outMerge);
+      svgEl('feMergeNode', { in: 'nearGlow' }, outMerge);
+      svgEl('feMergeNode', { in: 'SourceGraphic' }, outMerge);
+
       const ink = makePath('ink');
       const tips = TIP_COLORS.map(c => makePath('tip', c));
       for (const t of threads) {                                            // phần sợi nằm trên chữ
@@ -896,16 +933,23 @@
       }
       const WEAVE_START = strokes[strokes.length - 1].end + PAUSE_AFTER_WRITE;
 
-      // Vẽ chữ như ở thời điểm `time` (ms): nét đã xong màu đen, nét đang viết có đầu 6 màu
+      // Vẽ chữ như ở thời điểm `time` (ms): nét đã xong màu đen, nét đang viết có đầu 6 màu.
+      // Nhịp viết: đồng hồ của bút chạy nhanh lúc đầu, chậm dần ở giữa, nhanh dần lúc cuối,
+      // nhưng vẫn viết xong đúng WRITE_MS.
       function drawWriting(time) {
+        const tau = Math.max(0, Math.min(1, time / WRITE_MS));          // 0 → 1: đã qua bao nhiêu phần thời gian
+        const pen = tau >= 1 ? Infinity                                  // "đồng hồ của bút" sau khi chỉnh nhịp
+          : WRITE_MS * (tau + WRITE_EASE * Math.sin(2 * Math.PI * tau) / (2 * Math.PI));
+        const penSpeed = speed * (1 + WRITE_EASE * Math.cos(2 * Math.PI * tau));   // tốc độ bút lúc này
+        const tipLen = Math.max(TIP_MIN, penSpeed * TIP_TRAIL_MS);
         let d = '';
         let tip = null;
         for (const s of strokes) {
-          if (time < s.start) break;
-          const len = Math.min(s.total, (time - s.start) * speed);
+          if (pen < s.start) break;
+          const len = Math.min(s.total, (pen - s.start) * speed);
           if (len >= s.total) { d += toD(s.pts); continue; }
-          if (len > TIP_LEN) d += toD(slice(s, 0, len - TIP_LEN));
-          if (len > 0) tip = slice(s, Math.max(0, len - TIP_LEN), len);
+          if (len > tipLen) d += toD(slice(s, 0, len - tipLen));
+          if (len > 0) tip = slice(s, Math.max(0, len - tipLen), len);
         }
         ink.setAttribute('d', d);
         const w = STROKE / TIP_COLORS.length;
@@ -950,8 +994,22 @@
         }
       }
 
+      // Phình, xám, neon: `swell`, `gray`, `glow` đều từ 0 (như cũ) tới 1 (đầy đủ)
+      const CENTER_X = (BOX.x0 + BOX.x1) / 2, CENTER_Y = (BOX.y0 + BOX.y1) / 2;
+      function drawMood(swell, gray, glow) {
+        const s = 1 + (SWELL_SCALE - 1) * swell;
+        ink.setAttribute('transform',
+          `translate(${CENTER_X} ${CENTER_Y}) scale(${s}) translate(${-CENTER_X} ${-CENTER_Y})`);
+        ink.style.strokeWidth = STROKE + SWELL_STROKE * swell;
+        const c = INK_RGB.map((v, i) => Math.round(v + (GRAY[i] - v) * gray));
+        ink.style.stroke = `rgb(${c.join(',')})`;
+        for (const f of neonFloods) f.setAttribute('flood-opacity', glow.toFixed(3));
+      }
+
       const ease = q => 0.5 - 0.5 * Math.cos(Math.PI * q);
+      const easeOut = q => 1 - Math.pow(1 - q, 3);
       let t0 = 0;
+      let revealedAt = 0;              // lúc giao diện bắt đầu hiện ra (0 = chưa)
       let done = false;
 
       function frame(now) {
@@ -960,28 +1018,50 @@
         const time = now - t0;
         if (time < WEAVE_START) {
           drawWriting(time);
-        } else {
-          drawWriting(Infinity);
-          const q = Math.min(1, (time - WEAVE_START) / WEAVE_MS);
+        } else if (!revealedAt) {
+          // Các sợi luồn qua chữ; chữ phình nhanh, sáng neon dần, nhạt dần sang xám
+          if (!ink.hasAttribute('filter')) {
+            drawWriting(Infinity);
+            ink.setAttribute('filter', 'url(#title-neon)');
+          }
+          const w = time - WEAVE_START;
+          const q = Math.min(1, w / WEAVE_MS);
           drawThreads(WEAVE_FROM + ease(q) * (WEAVE_TO - WEAVE_FROM + TRAIL + 90));
-          if (q >= 1) { finish(); return; }
+          drawMood(easeOut(Math.min(1, w / SWELL_MS)), ease(q), ease(Math.min(1, w / NEON_IN_MS)));
+          if (q >= 1) reveal(now);
+        } else {
+          // Giao diện đang hiện ra: chữ xẹp lại, đen lại, tắt neon
+          const r = 1 - ease(Math.min(1, (now - revealedAt) / SETTLE_MS));
+          drawMood(r, r, r);
+          if (r === 0) { cleanUp(); return; }
         }
         requestAnimationFrame(frame);
       }
 
-      // Kết thúc: chữ đầy đủ, bỏ sợi màu, cho những thứ khác hiện dần ra và cho cuộn
-      function finish() {
-        if (done) return;
-        done = true;
-        events.forEach(e => window.removeEventListener(e, finish));
+      // Hết phần luồn sợi: bỏ sợi màu, cho những thứ khác hiện dần ra và cho cuộn
+      function reveal(now) {
+        if (revealedAt) return;
+        revealedAt = now || performance.now();
         ink.setAttribute('d', fullInk);
         for (const el of [...tips, ...threads.flatMap(t => [t.back, t.halo, t.front])]) el.remove();
         html.classList.remove('intro');
       }
 
+      // Xong hẳn: chữ trở lại đúng như tựa đề bình thường
+      function cleanUp() {
+        done = true;
+        events.forEach(e => window.removeEventListener(e, skip));
+        ink.removeAttribute('filter');
+        ink.removeAttribute('transform');
+        ink.style.strokeWidth = '';
+        ink.style.stroke = '';
+        defs.remove();
+      }
+
       // Bỏ qua màn mở đầu
+      const skip = () => { reveal(); cleanUp(); };
       const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
-      events.forEach(e => window.addEventListener(e, finish, { passive: true }));
+      events.forEach(e => window.addEventListener(e, skip, { passive: true }));
       requestAnimationFrame(frame);
     })();
   </script>
