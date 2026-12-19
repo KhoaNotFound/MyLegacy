@@ -746,7 +746,7 @@
       const WRITE_MS = 1000;          // viết xong cả chữ trong bao lâu (ms)
       const PEN_LIFT = 15;            // nghỉ giữa hai nét (ms), như lúc nhấc bút
       const STROKE = 10;              // độ dày nét chữ (đơn vị khung vẽ; chữ hoa cao 70) — khớp CSS .ink
-      const WRITE_EASE = 0.7;         // nhịp viết: 0 = đều; càng gần 1 thì đầu và cuối càng nhanh, giữa càng chậm
+      const WRITE_EASE = 0.9;         // nhịp viết: 0 = đều; càng gần 1 thì đầu và cuối càng nhanh, giữa càng chậm
       const TIP_MIN = 16;             // đầu nét 6 màu ngắn nhất (đơn vị khung vẽ)
       const TIP_TRAIL_MS = 15;        // đầu nét dài bằng quãng bút vừa đi trong 15ms: bút càng nhanh, đầu nét càng dài
       const TIP_COLORS = ['#e8111b', '#ff8a00', '#ffd400', '#12b03c', '#1d4fe0', '#7b2fbf'];
@@ -757,17 +757,17 @@
       const THREAD_WIDTH = 3;         // độ dày sợi (px trên màn hình), giống nền
       const GAP_WIDTH = 2.5;          // bề rộng khe trắng hai bên sợi khi sợi nằm trên (px)
 
-      // Trong lúc các sợi luồn qua, chữ "phình" ra một chút, phát sáng neon và nhạt dần
-      // từ đen sang xám (như loãng đi khi thể tích tăng). Khi giao diện hiện ra, chữ trở lại như cũ.
+      // Từ lúc sợi đầu tiên chạm chữ, chữ "phình" ra một chút, phát sáng neon và nhạt dần
+      // từ đen sang xám theo đúng độ phình (như loãng đi khi thể tích tăng).
+      // Sợi cuối cùng vừa ra hết khỏi chữ thì chữ cũng vừa trở lại như cũ.
       const SWELL_SCALE = 1.05;       // chữ to thêm 5%
       const SWELL_STROKE = 2.5;       // nét dày thêm (đơn vị khung vẽ; nét gốc dày 10)
-      const SWELL_MS = 200;           // phình ra trong bao lâu (nhanh)
+      const SWELL_MS = 200;           // phình ra trong bao lâu (nhanh), tính từ lúc sợi đầu tiên chạm chữ
+      const UNSWELL_MS = 350;         // xẹp lại trong bao lâu, xong đúng lúc sợi cuối cùng ra hết khỏi chữ
       const GRAY = [140, 140, 140];   // màu xám cuối cùng (đỏ, lục, lam)
       const INK_RGB = [26, 26, 26];   // màu mực gốc, trùng --ink
       const NEON_NEAR = '#b9bec0';    // ánh neon sát chữ: xám sáng
       const NEON_FAR = '#83d7ea';     // ánh neon toả rộng ra ngoài: xanh lơ nhạt
-      const NEON_IN_MS = 400;         // ánh neon sáng dần lên trong bao lâu
-      const SETTLE_MS = 900;          // trở lại như cũ trong bao lâu (cùng lúc giao diện hiện ra)
 
       /*
        * Bộ chữ nét đơn. Toạ độ trong khung vẽ: chân chữ y = 100, đỉnh chữ hoa y = 30,
@@ -872,6 +872,7 @@
 
       // Mỗi sợi: đường lượn sóng không đều (cộng 3 sóng) và "độ sâu" đổi dấu liên tục:
       // độ sâu > 0 thì sợi nằm trên nét chữ, < 0 thì chui xuống dưới.
+      const MAX_LAG = 90;               // sợi đi sau cùng cách đầu đoàn tối đa bao xa
       const threads = colors.map(color => ({
         color,
         y0: rand(45, 85),
@@ -879,7 +880,7 @@
                 [rand(6, 16), rand(0.03, 0.06), rand(0, 7)],
                 [rand(3, 8), rand(0.08, 0.14), rand(0, 7)]],
         depth: [[rand(0.02, 0.05), rand(0, 7)], [rand(0.05, 0.11), rand(0, 7)]],
-        lag: rand(0, 90),               // sợi này đi sau đầu đoàn bao xa
+        lag: rand(0, MAX_LAG),          // sợi này đi sau đầu đoàn bao xa
       }));
       const TRAIL = 300;                // độ dài phần sợi đang thấy
       const WEAVE_FROM = BOX.x0 - 90, WEAVE_TO = BOX.x1 + 90;
@@ -1008,8 +1009,29 @@
 
       const ease = q => 0.5 - 0.5 * Math.cos(Math.PI * q);
       const easeOut = q => 1 - Math.pow(1 - q, 3);
+
+      // Đầu đoàn sợi ở vị trí nào tại thời điểm w (ms, tính từ lúc các sợi bắt đầu chạy)
+      const WEAVE_SPAN = WEAVE_TO - WEAVE_FROM + TRAIL + MAX_LAG;
+      const headAt = w => WEAVE_FROM + ease(Math.min(1, w / WEAVE_MS)) * WEAVE_SPAN;
+      // Ngược lại: đầu đoàn tới vị trí x vào lúc nào
+      const timeAtHead = x => WEAVE_MS / Math.PI *
+        Math.acos(1 - 2 * Math.max(0, Math.min(1, (x - WEAVE_FROM) / WEAVE_SPAN)));
+      const lags = threads.map(t => t.lag);
+      // Lúc sợi đi đầu vừa chạm mép trái chữ, và lúc sợi đi cuối vừa ra hết khỏi mép phải chữ
+      const TOUCH_AT = timeAtHead(BOX.x0 - STROKE / 2 + Math.min(...lags));
+      const LEAVE_AT = timeAtHead(BOX.x1 + STROKE / 2 + Math.max(...lags) + TRAIL);
+
+      // Độ "phình" lúc w: 0 trước khi sợi chạm chữ; phình nhanh lên 1; xẹp dần để về đúng 0
+      // ngay lúc sợi cuối cùng ra hết khỏi chữ. Màu xám và ánh neon đi theo đúng độ phình này.
+      function moodAt(w) {
+        if (w <= TOUCH_AT || w >= LEAVE_AT) return 0;
+        const up = easeOut(Math.min(1, (w - TOUCH_AT) / SWELL_MS));
+        const fall = Math.min(UNSWELL_MS, (LEAVE_AT - TOUCH_AT) / 2);
+        const down = 1 - ease(Math.max(0, Math.min(1, (w - (LEAVE_AT - fall)) / fall)));
+        return Math.min(up, down);
+      }
+
       let t0 = 0;
-      let revealedAt = 0;              // lúc giao diện bắt đầu hiện ra (0 = chưa)
       let done = false;
 
       function frame(now) {
@@ -1018,30 +1040,26 @@
         const time = now - t0;
         if (time < WEAVE_START) {
           drawWriting(time);
-        } else if (!revealedAt) {
-          // Các sợi luồn qua chữ; chữ phình nhanh, sáng neon dần, nhạt dần sang xám
+        } else {
+          // Các sợi luồn qua chữ; chữ phình, sáng neon, xám đi theo lúc sợi chạm và rời chữ
           if (!ink.hasAttribute('filter')) {
             drawWriting(Infinity);
             ink.setAttribute('filter', 'url(#title-neon)');
           }
           const w = time - WEAVE_START;
-          const q = Math.min(1, w / WEAVE_MS);
-          drawThreads(WEAVE_FROM + ease(q) * (WEAVE_TO - WEAVE_FROM + TRAIL + 90));
-          drawMood(easeOut(Math.min(1, w / SWELL_MS)), ease(q), ease(Math.min(1, w / NEON_IN_MS)));
-          if (q >= 1) reveal(now);
-        } else {
-          // Giao diện đang hiện ra: chữ xẹp lại, đen lại, tắt neon
-          const r = 1 - ease(Math.min(1, (now - revealedAt) / SETTLE_MS));
-          drawMood(r, r, r);
-          if (r === 0) { cleanUp(); return; }
+          drawThreads(headAt(w));
+          const m = moodAt(w);
+          drawMood(m, m, m);
+          if (w >= WEAVE_MS) { reveal(); cleanUp(); return; }
         }
         requestAnimationFrame(frame);
       }
 
       // Hết phần luồn sợi: bỏ sợi màu, cho những thứ khác hiện dần ra và cho cuộn
-      function reveal(now) {
-        if (revealedAt) return;
-        revealedAt = now || performance.now();
+      let revealed = false;
+      function reveal() {
+        if (revealed) return;
+        revealed = true;
         ink.setAttribute('d', fullInk);
         for (const el of [...tips, ...threads.flatMap(t => [t.back, t.halo, t.front])]) el.remove();
         html.classList.remove('intro');
