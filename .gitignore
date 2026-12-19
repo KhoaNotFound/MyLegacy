@@ -1,0 +1,9 @@
+# Không đưa lên GitHub: ảnh tham khảo / ảnh chụp màn hình ở thư mục gốc,
+# và ghi chú làm việc cho Claude. Ảnh dùng cho trang web (trong các thư mục con)
+# vẫn được đưa lên bình thường.
+/*.png
+/*.jpg
+/*.jpeg
+/*.gif
+/*.webp
+/CLAUDE.md

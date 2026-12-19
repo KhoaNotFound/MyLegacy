@@ -10,6 +10,16 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&display=swap">
 
+  <script>
+    // Bật màn mở đầu ngay từ đầu, trước khi trang kịp hiện ra.
+    // Ai đã tắt hiệu ứng chuyển động trong máy thì bỏ qua màn mở đầu.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('intro');
+      // Tải lại trang thì luôn bắt đầu từ đầu trang, để màn mở đầu khớp với tựa đề lớn
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    }
+  </script>
+
   <style>
     /*
      * FONT CHỮ: cả trang chỉ dùng một font là Quicksand.
@@ -133,33 +143,31 @@
       font-weight: 500;
     }
 
-    /*
-     * HIỆU ỨNG "CHỮ NỔI LÊN" khi mới vào trang:
-     * mỗi ký tự trượt nhẹ từ dưới lên và hiện rõ dần, lần lượt từ trái sang phải.
-     * --i là số thứ tự của ký tự (do đoạn script ở cuối trang gán),
-     * nên ký tự sau bắt đầu trễ hơn ký tự trước một chút.
-     */
-    .rise-char {
-      display: inline-block;          /* để dịch chuyển được từng ký tự */
-      white-space: pre;               /* giữ lại dấu cách giữa các chữ */
-      opacity: 0;
-      transform: translateY(0.45em);
-      animation: rise 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
-      animation-delay: calc(0.25s + var(--i) * 0.07s);
-    }
-
-    @keyframes rise {
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    /* Ai đã tắt hiệu ứng chuyển động trong máy thì chỉ hiện rõ dần, không trượt */
+    /* Ai đã tắt hiệu ứng chuyển động trong máy thì tựa đề đổi trạng thái ngay, không trượt */
     @media (prefers-reduced-motion: reduce) {
-      .rise-char { transform: none; }
       .site-title { transition: none; }
     }
+
+    /*
+     * MÀN MỞ ĐẦU: lớp trắng phủ kín màn hình, trên đó "Note Found" được viết ra.
+     * Chỉ hiện khi thẻ <html> có class "intro" (do đoạn script trong <head> bật),
+     * nên trình duyệt tắt JavaScript sẽ không bị kẹt ở màn trắng.
+     * Trong lúc chạy màn mở đầu, trang không cuộn được.
+     */
+    html { scrollbar-gutter: stable; }   /* chừa sẵn chỗ thanh cuộn: hết khoá cuộn trang không bị xô lệch */
+    html.intro { overflow: hidden; }
+    #intro { display: none; }
+    html.intro #intro {
+      display: block;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      background: #fff;
+      transition: opacity 0.9s ease;
+    }
+    html.intro #intro.fade-out { opacity: 0; }
 
     /*
      * KHOẢNG HỞ CUỐI TRANG: dải nằm sát đáy màn hình, cao bằng khoảng hở
@@ -202,12 +210,12 @@
   </style>
 </head>
 <body>
+  <canvas id="intro" aria-hidden="true"></canvas>
   <canvas id="scribbles" aria-hidden="true"></canvas>
 
   <main class="page">
     <header class="masthead">
-      <!-- class="rise": chữ trong thẻ này sẽ có hiệu ứng nổi lên khi mới vào trang -->
-      <h1 class="site-title rise">Note Found</h1>
+      <h1 class="site-title">Note Found</h1>
     </header>
 
     <!--
@@ -273,8 +281,8 @@
       const GAP_MAX = 0.3;         // khoảng hở tối đa = 30% chiều cao màn hình
       const GAP_RESIST = 0.55;     // độ nặng tay khi kéo khoảng hở (nhỏ hơn = nặng hơn)
       const FULL_CLEAR = 0.75;     // chữ rõ hẳn khi khoảng hở đạt 75% mức tối đa
-      const RELEASE_AFTER = 140;   // ngừng cuộn bao lâu (ms) thì tờ giấy trở về
-      const SPRING_BACK = 0.12;    // tốc độ tờ giấy trở về
+      const RELEASE_AFTER = 80;    // ngừng cuộn bao lâu (ms) thì tờ giấy trở về
+      const SPRING_BACK = 0.25;    // lực kéo tờ giấy trở về (lớn hơn = về nhanh, dứt khoát hơn)
 
       const page = document.querySelector('.page');
       const hint = document.getElementById('backrooms-hint');
@@ -364,27 +372,6 @@
 
   <script>
     /*
-     * HIỆU ỨNG CHỮ NỔI LÊN: tách chữ trong mọi thẻ có class "rise" thành
-     * từng ký tự riêng, đánh số thứ tự (--i) để CSS cho chúng xuất hiện lần lượt.
-     * Trình đọc màn hình vẫn đọc nguyên cụm chữ, không đọc từng ký tự.
-     */
-    for (const el of document.querySelectorAll('.rise')) {
-      const text = el.textContent;
-      el.setAttribute('aria-label', text);
-      el.textContent = '';
-      [...text].forEach((ch, i) => {
-        const span = document.createElement('span');
-        span.className = 'rise-char';
-        span.setAttribute('aria-hidden', 'true');
-        span.style.setProperty('--i', i);
-        span.textContent = ch;
-        el.appendChild(span);
-      });
-    }
-  </script>
-
-  <script>
-    /*
      * TỰA ĐỀ: LỚN ↔ GỌN
      * Ở đầu trang: tựa đề phóng to, nằm giữa phần tờ giấy đang thấy.
      * Cuộn quá COMPACT_AT px: tựa đề thu nhỏ, trượt về góc trái trên (vị trí thật).
@@ -392,7 +379,7 @@
      */
     (() => {
       // ---- Các thông số có thể chỉnh ----
-      const COMPACT_AT = 60;       // cuộn quá bao nhiêu px thì tựa đề thu gọn
+      const COMPACT_AT = 2;        // cuộn quá bao nhiêu px thì tựa đề thu gọn (gần như ngay lập tức)
       const HERO_SCALE = 3;        // ở trạng thái lớn, tựa đề to gấp mấy lần
       const HERO_MAX_WIDTH = 0.8;  // nhưng không rộng quá 80% bề ngang tờ giấy
 
@@ -676,6 +663,276 @@
     lines = COLORS.map(makeLine);
     window.addEventListener('resize', resize);
     requestAnimationFrame(frame);
+  </script>
+
+  <script>
+    /*
+     * MÀN MỞ ĐẦU (mỗi lần vào trang hoặc tải lại)
+     * 1. VIẾT: nền trắng hoàn toàn, "Note Found" được viết ra từng nét như viết tay.
+     *    Thân nét màu đen; đầu nét là 6 sọc màu nằm cạnh nhau (đỏ → tím).
+     * 2. QUẤN: viết xong, một bó nét màu xoắn quanh dòng chữ, trượt từ trái qua phải.
+     *    Nửa vòng "phía sau" vẽ dưới chữ, nửa vòng "phía trước" vẽ đè lên chữ,
+     *    nên trông như các nét quấn quanh dòng chữ thật.
+     * 3. HIỆN: lớp trắng mờ dần, lộ ra giao diện chính. Dòng chữ viết tay nằm đúng
+     *    chỗ tựa đề lớn, nên trông như nó hoá thành tựa đề.
+     * Bấm chuột, chạm màn hình, lăn chuột hoặc gõ phím bất kỳ để bỏ qua.
+     */
+    (() => {
+      const intro = document.getElementById('intro');
+      const html = document.documentElement;
+      if (!html.classList.contains('intro')) { intro.remove(); return; }
+
+      // ---- Các thông số có thể chỉnh ----
+      const WRITE_SPEED = 650;        // tốc độ viết (đơn vị khung chữ mỗi giây; cả dòng dài khoảng 1500)
+      const PEN_LIFT = 60;            // nghỉ giữa hai nét (ms), như lúc nhấc bút
+      const STROKE = 10;              // độ dày nét chữ (đơn vị khung chữ; chữ hoa cao 70)
+      const TIP_LEN = 12;             // độ dài đầu nét 6 màu
+      const TIP_COLORS = ['#e8111b', '#ff8a00', '#ffd400', '#12b03c', '#1d4fe0', '#7b2fbf'];
+      const INK = '#1a1a1a';          // màu mực, trùng màu chữ của trang
+      const PAUSE_AFTER_WRITE = 250;  // nghỉ bao lâu (ms) trước khi các nét màu quấn qua
+      const SWEEP_MS = 1600;          // thời gian bó nét màu trượt qua chữ
+      const SWEEP_COLORS = typeof COLORS !== 'undefined' ? COLORS : TIP_COLORS; // màu của nền nét vẽ
+      const SWEEP_WIDTH = 3;          // độ dày nét màu (px), giống nền
+      const FADE_MS = 900;            // thời gian lớp trắng mờ đi (khớp với CSS)
+
+      /*
+       * "Note Found" viết bằng nét đơn, như một cây bút.
+       * Toạ độ trong khung chữ: chân chữ ở y = 100, đỉnh chữ hoa y = 30, đỉnh chữ thường y = 52.
+       * L = đoạn thẳng từ (x1, y1) tới (x2, y2).
+       * A = cung tròn: tâm (cx, cy), bán kính r, đi từ góc a0 tới góc a1 (độ; 0 = bên phải, 90 = phía dưới).
+       * Mỗi dòng trong STROKES là một nét liền (bút không nhấc lên).
+       */
+      const L = (x1, y1, x2, y2) => ({ L: [x1, y1, x2, y2] });
+      const A = (cx, cy, r, a0, a1) => ({ A: [cx, cy, r, a0, a1] });
+      const STROKES = [
+        [L(0, 100, 0, 30), L(0, 30, 50, 100), L(50, 100, 50, 30)],            // N
+        [A(94, 76, 24, -60, -420)],                                           // o
+        [L(148, 36, 148, 88), A(160, 88, 12, 180, 90)],                       // t: thân
+        [L(138, 52, 162, 52)],                                                // t: gạch ngang
+        [L(182, 76, 230, 76), A(206, 76, 24, 0, -315)],                       // e
+        [L(270, 100, 270, 30), L(270, 30, 310, 30)],                          // F: thân + gạch trên
+        [L(270, 64, 302, 64)],                                                // F: gạch giữa
+        [A(354, 76, 24, -60, -420)],                                          // o
+        [L(398, 52, 398, 78), A(420, 78, 22, 180, 0), L(442, 78, 442, 52)],   // u: thân trái + đáy
+        [L(442, 52, 442, 100)],                                               // u: thân phải
+        [L(462, 52, 462, 100)],                                               // n: thân
+        [A(484, 74, 22, 180, 360), L(506, 74, 506, 100)],                     // n: vòm
+        [A(550, 76, 24, -20, -380)],                                          // d: bụng
+        [L(574, 30, 574, 100)],                                               // d: thân
+      ];
+      const BOX = { x0: 0, x1: 574, y0: 30, y1: 100 };
+      const CY = (BOX.y0 + BOX.y1) / 2;
+
+      // Đổi một nét thành dãy điểm cách nhau khoảng 2 đơn vị, kèm độ dài tích luỹ
+      function sample(stroke) {
+        const pts = [];
+        const add = (x, y) => {
+          const p = pts[pts.length - 1];
+          if (!p || Math.hypot(x - p[0], y - p[1]) > 0.01) pts.push([x, y]);
+        };
+        for (const seg of stroke) {
+          if (seg.L) {
+            const [x1, y1, x2, y2] = seg.L;
+            const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 2));
+            for (let i = 0; i <= n; i++) add(x1 + (x2 - x1) * i / n, y1 + (y2 - y1) * i / n);
+          } else {
+            const [cx, cy, r, a0, a1] = seg.A;
+            const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * Math.PI / 180 * r / 2));
+            for (let i = 0; i <= n; i++) {
+              const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180;
+              add(cx + r * Math.cos(a), cy + r * Math.sin(a));
+            }
+          }
+        }
+        const len = [0];
+        for (let i = 1; i < pts.length; i++) {
+          len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        }
+        return { pts, len, total: len[len.length - 1] };
+      }
+
+      // Điểm nằm ở độ dài d trên nét
+      function pointAt(s, d) {
+        let i = 1;
+        while (i < s.len.length - 1 && s.len[i] < d) i++;
+        const k = Math.max(0, Math.min(1, (d - s.len[i - 1]) / ((s.len[i] - s.len[i - 1]) || 1)));
+        const a = s.pts[i - 1], b = s.pts[i];
+        return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+      }
+
+      // Đoạn nét từ độ dài `from` tới `to`
+      function slice(s, from, to) {
+        const out = [pointAt(s, from)];
+        for (let i = 0; i < s.pts.length; i++) {
+          if (s.len[i] > from && s.len[i] < to) out.push(s.pts[i]);
+        }
+        out.push(pointAt(s, to));
+        return out;
+      }
+
+      // Lịch viết: mỗi nét bắt đầu và xong lúc nào (ms, tính từ lúc bắt đầu viết)
+      const strokes = STROKES.map(sample);
+      let clock = 0;
+      for (const s of strokes) {
+        s.start = clock;
+        s.end = clock + s.total / WRITE_SPEED * 1000;
+        clock = s.end + PEN_LIFT;
+      }
+      const SWEEP_START = strokes[strokes.length - 1].end + PAUSE_AFTER_WRITE;
+
+      // Bó nét màu xoắn: mỗi nét là một đường lò xo (vòng xoắn quanh trục ngang của dòng chữ)
+      const rand = (a, b) => a + Math.random() * (b - a);
+      const MAX_LAG = 90, TRAIL = 260;
+      const SWEEP_FROM = BOX.x0 - 90, SWEEP_TO = BOX.x1 + 90;
+      const coils = SWEEP_COLORS.map(color => ({
+        color,
+        rx: rand(20, 34),             // độ xiên của vòng
+        ry: rand(46, 64),             // nửa chiều cao vòng (chữ cao 70, nên vòng bao trọn chữ)
+        pitch: rand(55, 85),          // mỗi vòng tiến bao xa
+        phase: rand(0, Math.PI * 2),
+        lag: rand(0, MAX_LAG),        // nét này đi sau đầu bó bao xa
+        wobble: rand(0, 100),
+      }));
+
+      function coilPoint(c, u) {
+        const a = u / c.pitch * Math.PI * 2 + c.phase;
+        return {
+          x: u - c.rx * Math.sin(a),
+          y: CY + c.ry * Math.cos(a) + 5 * Math.sin(u * 0.03 + c.wobble),
+          front: Math.sin(a) < 0,     // nửa vòng nằm phía trước dòng chữ
+        };
+      }
+
+      const ctx = intro.getContext('2d');
+      const title = document.querySelector('.site-title');
+
+      function polyline(pts) {
+        ctx.beginPath();
+        pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.stroke();
+      }
+
+      // Đầu nét: 6 sọc màu nằm cạnh nhau, phủ đúng bề ngang nét
+      function drawTip(pts) {
+        const w = STROKE / TIP_COLORS.length;
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = w + 0.4;      // chồng nhẹ lên nhau để không hở khe giữa các sọc
+        TIP_COLORS.forEach((color, k) => {
+          const off = -STROKE / 2 + w * (k + 0.5);
+          ctx.strokeStyle = color;
+          polyline(pts.map((p, j) => {
+            const a = pts[Math.max(0, j - 1)], b = pts[Math.min(pts.length - 1, j + 1)];
+            const tx = b[0] - a[0], ty = b[1] - a[1];
+            const len = Math.hypot(tx, ty) || 1;
+            return [p[0] - ty / len * off, p[1] + tx / len * off];
+          }));
+        });
+      }
+
+      // Vẽ chữ như ở thời điểm `time` (ms): nét đã xong màu đen, nét đang viết có đầu 6 màu
+      function drawText(time) {
+        for (const s of strokes) {
+          if (time < s.start) break;
+          const d = Math.min(s.total, (time - s.start) / 1000 * WRITE_SPEED);
+          const writing = d < s.total;
+          const bodyEnd = writing ? Math.max(0, d - TIP_LEN) : s.total;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = STROKE;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (bodyEnd > 0) polyline(slice(s, 0, bodyEnd));
+          if (writing && d > 0) drawTip(slice(s, Math.max(0, d - TIP_LEN), d));
+        }
+      }
+
+      // Vẽ nửa trước (front = true) hoặc nửa sau (front = false) của các vòng xoắn
+      function drawCoils(head, front, unit) {
+        ctx.lineWidth = SWEEP_WIDTH / unit;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const c of coils) {
+          const from = Math.max(SWEEP_FROM, head - c.lag - TRAIL);
+          const to = Math.min(SWEEP_TO, head - c.lag);
+          if (to <= from) continue;
+          ctx.strokeStyle = c.color;
+          ctx.beginPath();
+          let drawing = false;
+          for (let u = from; u < to + 1.5; u += 1.5) {
+            const p = coilPoint(c, Math.min(u, to));
+            if (p.front === front) {
+              if (drawing) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
+              drawing = true;
+            } else {
+              drawing = false;
+            }
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Đặt khung chữ trùng đúng chỗ tựa đề lớn trên trang; trả về 1 đơn vị = bao nhiêu px
+      function fit() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
+        if (intro.width !== w || intro.height !== h) { intro.width = w; intro.height = h; }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const r = title.getBoundingClientRect();
+        const unit = r.width * 0.95 / (BOX.x1 - BOX.x0);
+        const ox = r.left + r.width / 2 - (BOX.x0 + BOX.x1) / 2 * unit;
+        const oy = r.top + r.height / 2 - CY * unit;
+        ctx.setTransform(dpr * unit, 0, 0, dpr * unit, dpr * ox, dpr * oy);
+        return unit;
+      }
+
+      const ease = p => 0.5 - 0.5 * Math.cos(Math.PI * p);
+      let t0 = 0;
+      let done = false;
+
+      function frame(now) {
+        if (done) return;
+        const time = now - t0;
+        const unit = fit();
+        if (time < SWEEP_START) {
+          drawText(time);
+        } else {
+          const p = Math.min(1, (time - SWEEP_START) / SWEEP_MS);
+          const head = SWEEP_FROM + ease(p) * (SWEEP_TO - SWEEP_FROM + TRAIL + MAX_LAG);
+          drawCoils(head, false, unit);   // nửa sau: dưới chữ
+          drawText(Infinity);
+          drawCoils(head, true, unit);    // nửa trước: đè lên chữ
+          if (p >= 1) { finish(false); return; }
+        }
+        requestAnimationFrame(frame);
+      }
+
+      // Kết thúc: lớp trắng mờ dần rồi biến mất, trang cuộn lại được
+      function finish(fast) {
+        if (done) return;
+        done = true;
+        events.forEach(e => window.removeEventListener(e, skip));
+        if (fast) intro.style.transitionDuration = '0.4s';
+        intro.classList.add('fade-out');
+        setTimeout(() => {
+          intro.remove();
+          html.classList.remove('intro');
+        }, fast ? 450 : FADE_MS + 50);
+      }
+
+      // Bỏ qua màn mở đầu
+      const skip = () => finish(true);
+      const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+      events.forEach(e => window.addEventListener(e, skip, { passive: true }));
+
+      // Đợi font Quicksand tải xong (tối đa 1,2 giây) để tựa đề có đúng bề rộng rồi mới viết
+      const fontsReady = document.fonts
+        ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1200))])
+        : Promise.resolve();
+      fontsReady.then(() => {
+        t0 = performance.now();
+        requestAnimationFrame(frame);
+      });
+    })();
   </script>
 </body>
 </html>
