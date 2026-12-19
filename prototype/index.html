@@ -314,6 +314,7 @@
       const FULL_CLEAR = 0.75;     // chữ rõ hẳn khi khoảng hở đạt 75% mức tối đa
       const RELEASE_AFTER = 80;    // ngừng cuộn bao lâu (ms) thì tờ giấy trở về
       const SPRING_BACK = 0.25;    // lực kéo tờ giấy trở về (lớn hơn = về nhanh, dứt khoát hơn)
+      const PULL_CAP = 12;         // lực kéo tối đa (bội số của khoảng hở tối đa)
 
       const page = document.querySelector('.page');
       const hint = document.getElementById('backrooms-hint');
@@ -334,15 +335,39 @@
       };
 
       // Nhận một lượng cuộn (px, dương = xuống dưới).
+      // momentum = true: cú cuộn do quán tính của touchpad, không phải tay người: bỏ qua,
+      // để tờ giấy được kéo về ngay thay vì đứng chờ chuỗi quán tính chạy hết.
       // Trả về true nếu lượng cuộn này dùng cho khoảng hở (khi đó trang không cuộn).
-      function overscroll(dy) {
+      function overscroll(dy, momentum) {
         if (pull > 0 || (atBottom() && dy > 0)) {
-          pull = Math.max(0, pull + dy);
-          lastInput = performance.now();
+          if (!momentum) {
+            // Giới hạn lực kéo: kéo quá mức này khoảng hở cũng gần như không lớn thêm,
+            // chỉ làm tờ giấy đứng yên lâu hơn trước khi về
+            pull = Math.min(Math.max(0, pull + dy), gapMax() * PULL_CAP);
+            lastInput = performance.now();
+          }
           start();
           return true;
         }
         return false;
+      }
+
+      // Nhận ra quán tính touchpad: vuốt mạnh rồi nhấc tay, máy vẫn gửi tiếp một chuỗi
+      // cú cuộn nhỏ dần đều. Từ cú thứ 3 nhỏ dần liên tiếp trở đi thì coi là quán tính,
+      // và giữ nguyên như vậy (kể cả khi vài cú cuối bằng nhau) cho tới khi cú cuộn mạnh lên
+      // trở lại hoặc có quãng nghỉ: lúc đó là tay người cuộn tiếp.
+      let prevAbs = 0, prevAt = -1e9, shrinking = 0, inMomentum = false;
+      function isMomentum(dy) {
+        const now = performance.now(), abs = Math.abs(dy);
+        if (now - prevAt > 120 || abs > prevAbs) {   // nghỉ lâu, hoặc mạnh lên: tay người
+          shrinking = 0;
+          inMomentum = false;
+        } else if (abs < prevAbs && ++shrinking >= 3) {
+          inMomentum = true;
+        }
+        prevAbs = abs;
+        prevAt = now;
+        return inMomentum;
       }
 
       function start() {
@@ -378,7 +403,8 @@
         if (e.ctrlKey) return;                                      // Ctrl + lăn = phóng to, để nguyên
         if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;        // cuộn ngang, để nguyên
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
-        if (overscroll(e.deltaY * unit)) e.preventDefault();
+        const dy = e.deltaY * unit;
+        if (overscroll(dy, isMomentum(dy))) e.preventDefault();
       }, { passive: false });
 
       // Màn hình cảm ứng: vuốt lên khi đã ở đáy thì mở khoảng hở
