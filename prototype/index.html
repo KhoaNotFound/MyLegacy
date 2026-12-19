@@ -456,6 +456,7 @@
       const SCROLL_PER_MOVE = 250; // cuộn đều tay thì tựa đề đi hết đường sau chừng này px cuộn
       const SLOWEST_MS = 1200;     // chậm nhất (khi đã ngừng cuộn): đi hết đường trong 1,2 giây
       const FASTEST_MS = 150;      // nhanh nhất: 0,15 giây
+      const SPEED_MEMORY_MS = 250; // tốc độ cuộn được "nhớ", cứ chừng này ms thì nguội còn một nửa
 
       const page = document.querySelector('.page');
       const masthead = document.querySelector('.masthead');
@@ -466,8 +467,8 @@
       let hero = { dx: 0, dy: 0, s: 1 };              // phép dời + phóng to của trạng thái LỚN
       let box = { w: 0, h: 0 };                       // cỡ khung tựa đề (= bản vẽ ở cỡ GỌN)
       let p = window.scrollY > COMPACT_AT ? 1 : 0;    // 0 = LỚN, 1 = GỌN, ở giữa = đang trượt
-      let speed = 0;                                  // tốc độ cuộn gần nhất (px mỗi ms)
-      let lastY = window.scrollY, lastScrollAt = -1e9;
+      let speed = 0, speedAt = 0;                     // tốc độ cuộn cao nhất vừa rồi (px mỗi ms) + lúc đo
+      let lastY = window.scrollY;
       let running = false, lastFrame = 0;
 
       // Tính phép phóng to + dời chỗ để tựa đề (đang ở góc trái)
@@ -508,16 +509,23 @@
        * Nguồn thứ hai cần thiết ở đầu trang: cuộn ngược lên chạm đầu trang thì trang
        * không cuộn được nữa, nhưng tay vẫn đang lăn; tựa đề phóng to theo tốc độ tay.
        * `firstGap`: một cú lăn đơn lẻ (sau lúc nghỉ) được coi như kéo dài chừng ấy ms.
+       *
+       * Tốc độ dùng để điều khiển là tốc độ CAO NHẤT vừa xảy ra, nguội dần theo thời gian,
+       * chứ không phải tốc độ của khoảnh khắc cuối. Lý do: lăn nhanh lên đầu trang thì
+       * trình duyệt cho trang chậm dần vài khung cuối trước khi dừng ở đỉnh; nếu chỉ nhớ
+       * khoảnh khắc cuối (rất chậm), tựa đề sẽ phóng to chậm dù tay vừa cuộn rất nhanh.
        */
       const lastAt = {};
+      function speedNow(now) {
+        return speed * Math.pow(0.5, Math.max(0, now - speedAt) / SPEED_MEMORY_MS);
+      }
       function feel(kind, distance, firstGap) {
         const now = performance.now();
         const dt = now - (lastAt[kind] || -1e9) > 100 ? firstGap : Math.max(now - lastAt[kind], 1);
         lastAt[kind] = now;
         const v = Math.abs(distance) / dt;
-        // Cuộn trang và lăn chuột cùng báo về trong một khoảnh khắc: lấy tốc độ lớn hơn
-        speed = now - lastScrollAt < 5 ? Math.max(speed, v) : v;
-        lastScrollAt = now;
+        speed = Math.max(speedNow(now), v);
+        speedAt = now;
         if (!running) {
           running = true;
           lastFrame = 0;
@@ -547,10 +555,9 @@
         lastFrame = now;
         const target = window.scrollY > COMPACT_AT ? 1 : 0;
         // Ngừng cuộn thì "tốc độ cuộn" nguội dần, tựa đề chậm lại tới mức chậm nhất
-        if (now - lastScrollAt > 60) speed *= Math.pow(0.9, dt / 16.67);
         const rate = reduceMotion
           ? Infinity
-          : Math.min(1 / FASTEST_MS, Math.max(1 / SLOWEST_MS, speed / SCROLL_PER_MOVE));
+          : Math.min(1 / FASTEST_MS, Math.max(1 / SLOWEST_MS, speedNow(now) / SCROLL_PER_MOVE));
         p = target > p ? Math.min(target, p + rate * dt) : Math.max(target, p - rate * dt);
         apply();
         if (p !== target) requestAnimationFrame(tick);
