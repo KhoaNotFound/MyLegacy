@@ -56,15 +56,81 @@
       will-change: transform;
     }
 
-    /* Tựa đề trang (cũng là tên web): giữa, sát mép trên tờ giấy, chữ đậm */
+    /*
+     * ĐẦU TRANG: dải trắng ở mép trên tờ giấy, dính lại ở đỉnh màn hình khi cuộn.
+     * Tựa đề "Note Found" có 2 trạng thái:
+     *  - LỚN: lúc mới vào trang, tựa đề to, nằm giữa phần tờ giấy đang thấy;
+     *  - GỌN: cuộn quá một đoạn ngắn, tựa đề thu nhỏ và lui về góc trái trên,
+     *    nhường chỗ cho bài viết.
+     * Vị trí thật của tựa đề là trạng thái GỌN. Trạng thái LỚN chỉ là phóng to
+     * và dời chỗ (transform) do script ở cuối trang tính, nên chuyển qua lại rất mượt.
+     */
+    .masthead {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: 1.25rem 2rem;
+      background: #fff;
+      border-radius: 6px 6px 0 0;
+    }
+
+    /* Mép dưới đầu trang mờ dần: chữ bài viết cuộn qua sẽ nhạt đi thay vì bị cắt ngang */
+    .masthead::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      height: 1.5rem;
+      background: linear-gradient(#fff, rgba(255, 255, 255, 0));
+      pointer-events: none;
+    }
+
     .site-title {
+      width: fit-content;             /* rộng vừa chữ, để đo và phóng to chính xác */
       margin: 0;
-      padding: 3.5rem 1rem 0;
-      text-align: center;
-      font-size: clamp(2rem, 5vw, 3.25rem);
+      font-size: clamp(1.3rem, 2.4vw, 1.6rem);
       font-weight: 700;
-      font-style: normal;
       line-height: 1.2;
+      transform-origin: center;
+      transition: transform 0.7s cubic-bezier(0.65, 0, 0.35, 1);
+    }
+    .site-title.no-anim { transition: none; }
+
+    /*
+     * BÀI VIẾT. Phân vai bằng độ đậm của Quicksand:
+     *   tựa bài 700 (đậm nhất) · ngày viết 300 (mảnh nhất) · nội dung 500
+     * Bài viết bắt đầu ngay dưới mép màn hình lúc mới vào trang,
+     * nên ban đầu chỉ thấy tựa đề; cuộn xuống thì bài viết trôi lên.
+     */
+    .posts {
+      --visible: 88vh;                /* phần tờ giấy thấy được lúc ở đầu trang */
+      max-width: 65ch;                /* khoảng 60–75 ký tự mỗi dòng, dễ đọc */
+      margin: 0 auto;
+      padding: calc(var(--visible) - 4.5rem) 2rem 6rem;
+      font-size: 1.125rem;
+    }
+
+    .post + .post { margin-top: 5rem; }
+
+    .post-title {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .post-date {
+      display: block;
+      margin: 0.35rem 0 1.5rem;
+      font-size: 0.9rem;
+      font-weight: 300;
+    }
+
+    .post p {
+      margin: 0 0 1.1em;
+      line-height: 1.75;
+      font-weight: 500;
     }
 
     /*
@@ -92,6 +158,7 @@
     /* Ai đã tắt hiệu ứng chuyển động trong máy thì chỉ hiện rõ dần, không trượt */
     @media (prefers-reduced-motion: reduce) {
       .rise-char { transform: none; }
+      .site-title { transition: none; }
     }
 
     /*
@@ -124,6 +191,13 @@
         margin-top: 8vh;
         min-height: 92vh;
       }
+      .masthead { padding: 1rem 1.25rem; }
+      .posts {
+        --visible: 92vh;
+        padding-left: 1.25rem;
+        padding-right: 1.25rem;
+        font-size: 1.0625rem;
+      }
     }
   </style>
 </head>
@@ -131,10 +205,55 @@
   <canvas id="scribbles" aria-hidden="true"></canvas>
 
   <main class="page">
-    <!-- class="rise": chữ trong thẻ này sẽ có hiệu ứng nổi lên khi mới vào trang -->
-    <h1 class="site-title rise">Note Found</h1>
+    <header class="masthead">
+      <!-- class="rise": chữ trong thẻ này sẽ có hiệu ứng nổi lên khi mới vào trang -->
+      <h1 class="site-title rise">Note Found</h1>
+    </header>
 
-    <!-- Nội dung bài viết sẽ nằm ở đây -->
+    <!--
+      BÀI VIẾT GIẢ (lorem ipsum) chỉ để thử trải nghiệm đọc và cuộn.
+      Cách viết bài thật (Markdown, trang soạn thảo, …) chưa chốt; khi chốt,
+      các bài này sẽ bị thay bằng bài thật.
+    -->
+    <div class="posts">
+      <article class="post">
+        <h2 class="post-title">Lorem ipsum dolor sit amet</h2>
+        <time class="post-date" datetime="2026-12-18">18.12.2026</time>
+        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+        <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
+        <p>Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.</p>
+      </article>
+
+      <article class="post">
+        <h2 class="post-title">Nemo enim ipsam voluptatem</h2>
+        <time class="post-date" datetime="2026-12-11">11.12.2026</time>
+        <p>Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt.</p>
+        <p>Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur, adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem.</p>
+      </article>
+
+      <article class="post">
+        <h2 class="post-title">Ut enim ad minima veniam</h2>
+        <time class="post-date" datetime="2026-11-30">30.11.2026</time>
+        <p>Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam, nisi ut aliquid ex ea commodi consequatur.</p>
+        <p>Quis autem vel eum iure reprehenderit qui in ea voluptate velit esse quam nihil molestiae consequatur, vel illum qui dolorem eum fugiat quo voluptas nulla pariatur.</p>
+        <p>At vero eos et accusamus et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non provident.</p>
+        <p>Similique sunt in culpa qui officia deserunt mollitia animi, id est laborum et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio.</p>
+      </article>
+
+      <article class="post">
+        <h2 class="post-title">Temporibus autem</h2>
+        <time class="post-date" datetime="2026-11-14">14.11.2026</time>
+        <p>Temporibus autem quibusdam et aut officiis debitis aut rerum necessitatibus saepe eveniet ut et voluptates repudiandae sint et molestiae non recusandae.</p>
+      </article>
+
+      <article class="post">
+        <h2 class="post-title">Nam libero tempore, cum soluta nobis</h2>
+        <time class="post-date" datetime="2026-10-27">27.10.2026</time>
+        <p>Nam libero tempore, cum soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime placeat facere possimus, omnis voluptas assumenda est, omnis dolor repellendus.</p>
+        <p>Itaque earum rerum hic tenetur a sapiente delectus, ut aut reiciendis voluptatibus maiores alias consequatur aut perferendis doloribus asperiores repellat.</p>
+        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.</p>
+      </article>
+    </div>
   </main>
 
   <div class="backrooms-hint" id="backrooms-hint" aria-hidden="true">Scroll to the Backrooms?</div>
@@ -262,6 +381,62 @@
         el.appendChild(span);
       });
     }
+  </script>
+
+  <script>
+    /*
+     * TỰA ĐỀ: LỚN ↔ GỌN
+     * Ở đầu trang: tựa đề phóng to, nằm giữa phần tờ giấy đang thấy.
+     * Cuộn quá COMPACT_AT px: tựa đề thu nhỏ, trượt về góc trái trên (vị trí thật).
+     * Cuộn ngược về đầu trang: tựa đề phóng to trở lại.
+     */
+    (() => {
+      // ---- Các thông số có thể chỉnh ----
+      const COMPACT_AT = 60;       // cuộn quá bao nhiêu px thì tựa đề thu gọn
+      const HERO_SCALE = 3;        // ở trạng thái lớn, tựa đề to gấp mấy lần
+      const HERO_MAX_WIDTH = 0.8;  // nhưng không rộng quá 80% bề ngang tờ giấy
+
+      const page = document.querySelector('.page');
+      const masthead = document.querySelector('.masthead');
+      const title = document.querySelector('.site-title');
+      let heroTransform = '';
+      let compact = null;
+
+      // Tính phép phóng to + dời chỗ để tựa đề (đang ở góc trái)
+      // nằm giữa phần tờ giấy thấy được khi ở đầu trang.
+      function measure() {
+        title.classList.add('no-anim');
+        title.style.transform = 'none';
+        const t = title.getBoundingClientRect();
+        const m = masthead.getBoundingClientRect();
+        const p = page.getBoundingClientRect();
+        const scale = Math.min(HERO_SCALE, (p.width * HERO_MAX_WIDTH) / t.width);
+        const visible = window.innerHeight - page.offsetTop;
+        const dx = (p.left + p.width / 2) - (t.left + t.width / 2);
+        const dy = visible / 2 - (t.top - m.top + t.height / 2);
+        heroTransform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+        update(true);
+      }
+
+      // Chọn trạng thái theo vị trí cuộn; instant = đổi ngay, không chạy hiệu ứng
+      function update(instant) {
+        const isCompact = window.scrollY > COMPACT_AT;
+        if (isCompact === compact && !instant) return;
+        compact = isCompact;
+        if (instant) title.classList.add('no-anim');
+        title.style.transform = compact ? 'none' : heroTransform;
+        if (instant) {
+          title.getBoundingClientRect();         // ép trình duyệt áp dụng ngay
+          title.classList.remove('no-anim');
+        }
+      }
+
+      measure();
+      window.addEventListener('scroll', () => update(false), { passive: true });
+      window.addEventListener('resize', measure);
+      // Font Quicksand tải xong thì chữ đổi bề rộng: đo lại
+      if (document.fonts) document.fonts.ready.then(measure);
+    })();
   </script>
 
   <script>
