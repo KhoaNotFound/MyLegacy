@@ -101,11 +101,15 @@
 
     .site-title {
       position: relative;
-      width: fit-content;             /* rộng vừa chữ, để đo và phóng to chính xác */
+      z-index: 1;                     /* nằm trên mép mờ trắng của đầu trang: khi tựa đề trượt
+                                         ngang qua mép này, chữ không bị một vệt trắng phủ lên */
+      /* Khung tựa đề luôn giữ cỡ GỌN (bằng bản vẽ ở cỡ thường), nên đầu trang không bị
+         xô lệch khi tựa đề phóng to: bản vẽ bên trong được đổi cỡ và dời chỗ tự do. */
+      width: 5.763em;
+      height: 0.84em;
       margin: 0;
       font-size: clamp(1.3rem, 2.4vw, 1.6rem);
       line-height: 1;
-      transform-origin: center;
     }
 
     /*
@@ -113,6 +117,9 @@
      * ở màn mở đầu. Cao 0.84em, chữ hoa cao khoảng 0.68em như chữ in thường.
      */
     .title-svg {
+      position: absolute;
+      left: 0;
+      top: 0;
       display: block;
       width: 5.763em;                 /* = 0.84em × tỉ lệ khung vẽ 590 : 86 */
       height: 0.84em;
@@ -149,6 +156,7 @@
       font-weight: 700;
     }
     html:not(.js) .title-svg { display: none; }
+    html:not(.js) .site-title { width: auto; height: auto; }
 
     /*
      * BÀI VIẾT. Phân vai bằng độ đậm của Quicksand:
@@ -452,9 +460,11 @@
       const page = document.querySelector('.page');
       const masthead = document.querySelector('.masthead');
       const title = document.querySelector('.site-title');
+      const art = title.querySelector('.title-svg');   // bản vẽ chữ bên trong khung tựa đề
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       let hero = { dx: 0, dy: 0, s: 1 };              // phép dời + phóng to của trạng thái LỚN
+      let box = { w: 0, h: 0 };                       // cỡ khung tựa đề (= bản vẽ ở cỡ GỌN)
       let p = window.scrollY > COMPACT_AT ? 1 : 0;    // 0 = LỚN, 1 = GỌN, ở giữa = đang trượt
       let speed = 0;                                  // tốc độ cuộn gần nhất (px mỗi ms)
       let lastY = window.scrollY, lastScrollAt = -1e9;
@@ -463,8 +473,8 @@
       // Tính phép phóng to + dời chỗ để tựa đề (đang ở góc trái)
       // nằm giữa phần tờ giấy thấy được khi ở đầu trang.
       function measure() {
-        title.style.transform = 'none';
-        const t = title.getBoundingClientRect();
+        const t = title.getBoundingClientRect();      // khung luôn ở cỡ GỌN, không bị đổi cỡ
+        box = { w: t.width, h: t.height };
         const m = masthead.getBoundingClientRect();
         const r = page.getBoundingClientRect();
         const visible = window.innerHeight - page.offsetTop;
@@ -476,12 +486,18 @@
         apply();
       }
 
-      // Đặt tựa đề ở vị trí ứng với p (0 → 1), có làm êm ở hai đầu
+      // Đặt tựa đề ở vị trí ứng với p (0 → 1), có làm êm ở hai đầu.
+      // Phóng to bằng cách đổi CỠ THẬT của bản vẽ (font-size), không dùng transform: scale:
+      // trình duyệt vẽ lại nét ở đúng cỡ mới nên chữ luôn sắc nét, không bị kéo giãn mờ
+      // hay răng cưa. transform chỉ còn dùng để dời chỗ.
       function apply() {
         const k = 1 - p * p * (3 - 2 * p);
-        title.style.transform = k
-          ? `translate(${hero.dx * k}px, ${hero.dy * k}px) scale(${1 + (hero.s - 1) * k})`
-          : 'none';
+        const s = 1 + (hero.s - 1) * k;
+        art.style.fontSize = k ? `${s}em` : '';
+        // Bản vẽ to ra từ góc trên trái của khung; dời thêm để tâm của nó nằm đúng chỗ
+        const tx = box.w * (1 - s) / 2 + hero.dx * k;
+        const ty = box.h * (1 - s) / 2 + hero.dy * k;
+        art.style.transform = k ? `translate(${tx}px, ${ty}px)` : '';
       }
 
       function onScroll() {
