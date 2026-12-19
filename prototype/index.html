@@ -3,12 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bản thử — nền nét vẽ hỗn loạn</title>
+  <title>Note Found</title>
+
+  <!-- Font Quicksand, tải từ Google Fonts (miễn phí, có tiếng Việt, độ đậm 300 → 700) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&display=swap">
+
   <style>
+    /*
+     * FONT CHỮ: cả trang chỉ dùng một font là Quicksand.
+     * Vai trò của từng dòng được phân biệt bằng độ đậm (font-weight, từ 300 đến 700)
+     * và kiểu nghiêng (font-style), không đổi sang font khác.
+     * Quicksand không có bản nghiêng thật: chữ nghiêng là do trình duyệt tự xiên chữ.
+     * Nếu chưa tải được font, trang tạm dùng font không chân (sans-serif) của máy.
+     */
+    :root {
+      --font: "Quicksand", sans-serif;
+      --ink: #1a1a1a;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
       background: #fff;
+      font-family: var(--font);
+      color: var(--ink);
     }
 
     /* Lớp nền: canvas phủ kín màn hình, đứng yên khi cuộn trang */
@@ -29,11 +49,72 @@
       margin: 12vh auto 0;
       min-height: 88vh;              /* chạm tới đáy màn hình như trong ảnh */
       background: #fff;
-      border-radius: 6px 6px 0 0;
+      border-radius: 6px;             /* góc dưới chỉ lộ ra khi kéo quá đáy */
       box-shadow: 0 0 70px 8px rgba(0, 0, 0, 0.30);
       /* Cho tờ giấy (kèm bóng mờ) nằm trên một lớp riêng: trình duyệt vẽ bóng
          một lần rồi dùng lại, không vẽ lại mỗi khi nền phía sau chuyển động. */
       will-change: transform;
+    }
+
+    /* Tựa đề trang (cũng là tên web): giữa, sát mép trên tờ giấy, chữ đậm */
+    .site-title {
+      margin: 0;
+      padding: 3.5rem 1rem 0;
+      text-align: center;
+      font-size: clamp(2rem, 5vw, 3.25rem);
+      font-weight: 700;
+      font-style: normal;
+      line-height: 1.2;
+    }
+
+    /*
+     * HIỆU ỨNG "CHỮ NỔI LÊN" khi mới vào trang:
+     * mỗi ký tự trượt nhẹ từ dưới lên và hiện rõ dần, lần lượt từ trái sang phải.
+     * --i là số thứ tự của ký tự (do đoạn script ở cuối trang gán),
+     * nên ký tự sau bắt đầu trễ hơn ký tự trước một chút.
+     */
+    .rise-char {
+      display: inline-block;          /* để dịch chuyển được từng ký tự */
+      white-space: pre;               /* giữ lại dấu cách giữa các chữ */
+      opacity: 0;
+      transform: translateY(0.45em);
+      animation: rise 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+      animation-delay: calc(0.25s + var(--i) * 0.07s);
+    }
+
+    @keyframes rise {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Ai đã tắt hiệu ứng chuyển động trong máy thì chỉ hiện rõ dần, không trượt */
+    @media (prefers-reduced-motion: reduce) {
+      .rise-char { transform: none; }
+    }
+
+    /*
+     * KHOẢNG HỞ CUỐI TRANG: dải nằm sát đáy màn hình, cao bằng khoảng hở
+     * (script ở cuối trang chỉnh chiều cao và độ rõ). Chữ nghiêng, vì đây là
+     * một lời gợi ý thì thầm, không phải nội dung chính.
+     */
+    .backrooms-hint {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 1;
+      height: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      white-space: nowrap;
+      font-style: italic;
+      font-size: clamp(1rem, 2.4vw, 1.25rem);
     }
 
     /* Điện thoại: tờ giấy rộng hơn, sát lên trên hơn */
@@ -50,8 +131,138 @@
   <canvas id="scribbles" aria-hidden="true"></canvas>
 
   <main class="page">
+    <!-- class="rise": chữ trong thẻ này sẽ có hiệu ứng nổi lên khi mới vào trang -->
+    <h1 class="site-title rise">Note Found</h1>
+
     <!-- Nội dung bài viết sẽ nằm ở đây -->
   </main>
+
+  <div class="backrooms-hint" id="backrooms-hint" aria-hidden="true">Scroll to the Backrooms?</div>
+
+  <script>
+    /*
+     * KHOẢNG HỞ CUỐI TRANG
+     *
+     * Trang cuộn bình thường do trình duyệt tự lo. Script chỉ can thiệp khi đã ở
+     * đáy mà người đọc vẫn cuộn xuống: phần cuộn thừa được cộng vào "lực kéo".
+     * Tờ giấy bị nâng lên theo lực kéo (càng kéo càng nặng tay), để lộ khoảng hở
+     * và dòng chữ. Dòng chữ rõ dần theo độ cao khoảng hở.
+     * Ngừng cuộn hoặc buông tay thì tờ giấy từ từ trở về.
+     */
+    (() => {
+      // ---- Các thông số có thể chỉnh ----
+      const GAP_MAX = 0.3;         // khoảng hở tối đa = 30% chiều cao màn hình
+      const GAP_RESIST = 0.55;     // độ nặng tay khi kéo khoảng hở (nhỏ hơn = nặng hơn)
+      const FULL_CLEAR = 0.75;     // chữ rõ hẳn khi khoảng hở đạt 75% mức tối đa
+      const RELEASE_AFTER = 140;   // ngừng cuộn bao lâu (ms) thì tờ giấy trở về
+      const SPRING_BACK = 0.12;    // tốc độ tờ giấy trở về
+
+      const page = document.querySelector('.page');
+      const hint = document.getElementById('backrooms-hint');
+
+      let pull = 0;                  // quãng đã cố cuộn quá đáy (px)
+      let lastInput = 0;             // lần cuối người dùng cuộn
+      let touching = false;
+      let running = false;
+      let last = 0;
+
+      const maxScroll = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const atBottom = () => window.scrollY >= maxScroll() - 1;
+      const gapMax = () => window.innerHeight * GAP_MAX;
+      // Lực cản: khoảng hở lớn dần theo lực kéo nhưng chậm dần, không bao giờ vượt gapMax
+      const gapFromPull = p => {
+        const d = gapMax();
+        return d * (1 - 1 / (p * GAP_RESIST / d + 1));
+      };
+
+      // Nhận một lượng cuộn (px, dương = xuống dưới).
+      // Trả về true nếu lượng cuộn này dùng cho khoảng hở (khi đó trang không cuộn).
+      function overscroll(dy) {
+        if (pull > 0 || (atBottom() && dy > 0)) {
+          pull = Math.max(0, pull + dy);
+          lastInput = performance.now();
+          start();
+          return true;
+        }
+        return false;
+      }
+
+      function start() {
+        if (!running) {
+          running = true;
+          last = 0;
+          requestAnimationFrame(tick);
+        }
+      }
+
+      function tick(now) {
+        const dt = last ? Math.min((now - last) / 16.67, 3) : 1;
+        last = now;
+
+        // Ngừng cuộn / buông tay thì tờ giấy trở về
+        if (!touching && now - lastInput > RELEASE_AFTER) {
+          pull *= Math.pow(1 - SPRING_BACK, dt);
+          if (pull < 0.5) pull = 0;
+        }
+
+        // Nâng tờ giấy, mở khoảng hở, làm rõ dòng chữ
+        const gap = gapFromPull(pull);
+        page.style.transform = gap ? `translateY(${-gap}px)` : '';
+        hint.style.height = gap + 'px';
+        hint.style.opacity = Math.min(1, gap / (gapMax() * FULL_CLEAR));
+
+        if (pull > 0) requestAnimationFrame(tick);
+        else running = false;
+      }
+
+      // Lăn chuột / trackpad
+      window.addEventListener('wheel', e => {
+        if (e.ctrlKey) return;                                      // Ctrl + lăn = phóng to, để nguyên
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;        // cuộn ngang, để nguyên
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+        if (overscroll(e.deltaY * unit)) e.preventDefault();
+      }, { passive: false });
+
+      // Màn hình cảm ứng: vuốt lên khi đã ở đáy thì mở khoảng hở
+      let touchY = 0;
+      window.addEventListener('touchstart', e => {
+        touching = true;
+        touchY = e.touches[0].clientY;
+      }, { passive: true });
+
+      window.addEventListener('touchmove', e => {
+        const y = e.touches[0].clientY;
+        const dy = touchY - y;
+        touchY = y;
+        if (overscroll(dy)) e.preventDefault();
+      }, { passive: false });
+
+      const endTouch = () => { touching = false; start(); };
+      window.addEventListener('touchend', endTouch);
+      window.addEventListener('touchcancel', endTouch);
+    })();
+  </script>
+
+  <script>
+    /*
+     * HIỆU ỨNG CHỮ NỔI LÊN: tách chữ trong mọi thẻ có class "rise" thành
+     * từng ký tự riêng, đánh số thứ tự (--i) để CSS cho chúng xuất hiện lần lượt.
+     * Trình đọc màn hình vẫn đọc nguyên cụm chữ, không đọc từng ký tự.
+     */
+    for (const el of document.querySelectorAll('.rise')) {
+      const text = el.textContent;
+      el.setAttribute('aria-label', text);
+      el.textContent = '';
+      [...text].forEach((ch, i) => {
+        const span = document.createElement('span');
+        span.className = 'rise-char';
+        span.setAttribute('aria-hidden', 'true');
+        span.style.setProperty('--i', i);
+        span.textContent = ch;
+        el.appendChild(span);
+      });
+    }
+  </script>
 
   <script>
     /*
