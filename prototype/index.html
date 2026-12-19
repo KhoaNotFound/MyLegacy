@@ -82,6 +82,9 @@
       position: sticky;
       top: 0;
       z-index: 2;
+      display: flex;                  /* tựa đề bên trái, nút create / exit bên phải, cùng một hàng */
+      align-items: center;
+      justify-content: space-between;
       padding: 1.25rem 2rem;
       background: #fff;
       border-radius: 6px 6px 0 0;
@@ -232,6 +235,131 @@
       font-size: clamp(1rem, 2.4vw, 1.25rem);
     }
 
+    /*
+     * NÚT CREATE / EXIT: góc phải đầu trang, cùng hàng với tựa đề.
+     * Chỉ hiện khi tựa đề đã thu nhỏ xong (script tựa đề gắn class "title-compact"
+     * lên thẻ <html>): hiện dần 0,4s; tựa đề bắt đầu to ra lại thì mờ đi nhanh (0,2s).
+     * Di chuột vào: nở ra giống tựa đề lúc mở trang (to 1,05 lần, đậm lên) trong 0,2s,
+     * rời chuột thì xẹp về trong 0,35s. Quicksand là font "variable" nên độ đậm đổi mượt.
+     */
+    :root { --green: #00b860; }       /* xanh lá, cùng màu nét xanh lá ở nền */
+    .mode-btn {
+      /* Lề âm bù phần đệm: chữ thẳng mép phải với nội dung, và nút không làm
+         dải đầu trang dày thêm (nút cao hơn tựa đề nhỏ một chút) */
+      margin: -0.5rem -0.5rem -0.5rem 0;
+      padding: 0.25rem 0.5rem;
+      line-height: 1;
+      border: 0;
+      background: none;
+      font-family: var(--font);
+      font-size: clamp(1.05rem, 1.9vw, 1.25rem);
+      font-weight: 500;
+      color: var(--green);
+      cursor: pointer;
+      opacity: 0;
+      visibility: hidden;             /* ẩn hẳn: không bấm nhầm được khi chưa hiện */
+      transition: opacity 0.2s ease, visibility 0s linear 0.2s,
+                  transform 0.35s ease-in-out, font-weight 0.35s ease-in-out;
+    }
+    html.title-compact .mode-btn {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.4s ease, visibility 0s,
+                  transform 0.35s ease-in-out, font-weight 0.35s ease-in-out;
+    }
+    @media (hover: hover) {           /* chỉ máy có chuột; điện thoại chạm là vào luôn */
+      html.title-compact .mode-btn:hover {
+        transform: scale(1.05);
+        font-weight: 650;
+        transition: opacity 0.4s ease, visibility 0s,
+                    transform 0.2s ease-out, font-weight 0.2s ease-out;
+      }
+    }
+    .mode-btn:focus { outline: none; }
+    .mode-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+
+    /*
+     * CHẾ ĐỘ VIẾT (class trên thẻ <html>, do script "CHẾ ĐỘ VIẾT" bật / tắt):
+     *  - "editing": từ lúc bấm create tới lúc thoát xong;
+     *  - "writing": bài viết đã trượt khuất, vùng soạn thảo hiện ra;
+     *  - "moving":  đang trượt bài viết ra / vào; tờ giấy cắt phần bài thò ra ngoài mép.
+     *    Dùng overflow: clip chứ không dùng hidden: hidden biến tờ giấy thành vùng cuộn
+     *    riêng làm đầu trang hết dính ở mép trên (sticky); clip thì không.
+     */
+    html.moving .page { overflow: clip; }
+    html.writing .page {
+      display: flex;                  /* vùng soạn thảo giãn ra lấp kín phần tờ giấy còn lại */
+      flex-direction: column;
+    }
+
+    .writer {
+      display: none;
+      flex: 1 0 auto;
+      flex-direction: column;
+      box-sizing: border-box;
+      width: 100%;
+      max-width: 65ch;                /* rộng bằng cột bài viết: lúc viết trông như lúc đọc */
+      margin: 0 auto;
+      padding: 0.75rem 2rem 2.5rem;
+      font-size: 1.125rem;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    html.editing .writer { display: flex; }
+    html.writing .writer { opacity: 1; }
+
+    .editor {
+      flex: 1 0 auto;                 /* ít chữ: cao lấp kín tờ giấy; nhiều chữ: cao theo số dòng */
+      display: block;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: none;
+      resize: none;
+      overflow: hidden;               /* không cuộn bên trong ô: cả trang cuộn khi chữ dài */
+      background: transparent;
+      font-family: var(--font);
+      font-size: inherit;
+      font-weight: 500;
+      line-height: 1.75;
+      color: var(--ink);
+    }
+
+    /* HỘP HỎI LƯU NHÁP: một tờ giấy nhỏ có bóng, giống tờ giấy chính */
+    .draft-box {
+      padding: 0;
+      border: 0;
+      border-radius: 6px;
+      background: #fff;
+      box-shadow: 0 0 40px 4px rgba(0, 0, 0, 0.25);
+      font-family: var(--font);
+      color: var(--ink);
+    }
+    .draft-box::backdrop { background: rgba(255, 255, 255, 0.55); }
+    .draft-box form { padding: 1.5rem 2rem 1.25rem; }
+    .draft-box p {
+      margin: 0 0 1.25rem;
+      font-size: 1.125rem;
+      font-weight: 600;
+    }
+    .draft-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1rem;
+    }
+    .draft-actions button {
+      padding: 0.25rem 0.5rem;
+      border: 0;
+      background: none;
+      font-family: var(--font);
+      font-size: 1rem;
+      font-weight: 500;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .draft-actions button[value="save"] { color: var(--green); }
+
     /* Điện thoại: tờ giấy rộng hơn, sát lên trên hơn */
     @media (max-width: 700px) {
       .page {
@@ -240,6 +368,7 @@
         min-height: 92vh;
       }
       .masthead { padding: 1rem 1.25rem; }
+      .writer { padding-left: 1.25rem; padding-right: 1.25rem; font-size: 1.0625rem; }
       .posts {
         --visible: 92vh;
         padding-left: 1.25rem;
@@ -259,6 +388,8 @@
         <!-- Bản vẽ của chữ "Note Found": script "TỰA ĐỀ VIẾT TAY" ở cuối trang vẽ nét vào đây -->
         <svg class="title-svg" viewBox="-8 22 590 86" aria-hidden="true"></svg>
       </h1>
+      <!-- Nút viết bài: lúc đọc ghi "create", lúc viết ghi "exit" (script "CHẾ ĐỘ VIẾT" đổi chữ) -->
+      <button class="mode-btn" type="button">create</button>
     </header>
 
     <!--
@@ -305,7 +436,24 @@
         <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.</p>
       </article>
     </div>
+
+    <!-- Vùng soạn thảo: chỉ hiện ở chế độ viết -->
+    <section class="writer" aria-label="Viết bài mới">
+      <textarea class="editor" aria-label="Nội dung bài viết"></textarea>
+    </section>
   </main>
+
+  <!-- Hộp hỏi lưu nháp khi thoát mà còn chữ chưa lưu.
+       method="dialog": bấm nút nào thì hộp đóng lại và ghi nhớ giá trị (value) của nút đó. -->
+  <dialog class="draft-box" aria-labelledby="draft-question">
+    <form method="dialog">
+      <p id="draft-question">Save draft?</p>
+      <div class="draft-actions">
+        <button value="discard">Discard</button>
+        <button value="save" autofocus>Save</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="backrooms-hint" id="backrooms-hint" aria-hidden="true">Scroll to the Backrooms?</div>
 
@@ -351,6 +499,8 @@
       // để tờ giấy được kéo về ngay thay vì đứng chờ chuỗi quán tính chạy hết.
       // Trả về true nếu lượng cuộn này dùng cho khoảng hở (khi đó trang không cuộn).
       function overscroll(dy, momentum) {
+        // Đang viết bài thì không mở khoảng hở (bài còn ngắn thì trang luôn ở "đáy")
+        if (document.documentElement.classList.contains('editing')) return false;
         if (pull > 0 || (atBottom() && dy > 0)) {
           if (!momentum) {
             // Giới hạn lực kéo: kéo quá mức này khoảng hở cũng gần như không lớn thêm,
@@ -447,6 +597,8 @@
      * Cuộn về đầu trang: tựa đề phóng to, trở lại giữa.
      * Tốc độ trượt tỉ lệ với tốc độ cuộn lúc đó: cuộn nhanh thì trượt nhanh, cuộn chậm
      * thì trượt chậm. Ngừng cuộn giữa chừng thì tựa đề vẫn tự đi nốt quãng còn lại.
+     * Đang ở chế độ viết (class "editing") thì tựa đề luôn GỌN, kể cả ở đầu trang.
+     * Khi tựa đề đã GỌN hẳn, thẻ <html> có class "title-compact" (để nút create hiện ra).
      */
     (() => {
       // ---- Các thông số có thể chỉnh ----
@@ -462,6 +614,7 @@
       const masthead = document.querySelector('.masthead');
       const title = document.querySelector('.site-title');
       const art = title.querySelector('.title-svg');   // bản vẽ chữ bên trong khung tựa đề
+      const html = document.documentElement;
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       let hero = { dx: 0, dy: 0, s: 1 };              // phép dời + phóng to của trạng thái LỚN
@@ -500,6 +653,7 @@
         const tx = box.w * (1 - s) / 2 + hero.dx * k;
         const ty = box.h * (1 - s) / 2 + hero.dy * k;
         art.style.transform = k ? `translate(${tx}px, ${ty}px)` : '';
+        html.classList.toggle('title-compact', p >= 1);
       }
 
       /*
@@ -519,6 +673,14 @@
       function speedNow(now) {
         return speed * Math.pow(0.5, Math.max(0, now - speedAt) / SPEED_MEMORY_MS);
       }
+      function wake() {
+        if (!running) {
+          running = true;
+          lastFrame = 0;
+          requestAnimationFrame(tick);
+        }
+      }
+
       function feel(kind, distance, firstGap) {
         const now = performance.now();
         const dt = now - (lastAt[kind] || -1e9) > 100 ? firstGap : Math.max(now - lastAt[kind], 1);
@@ -526,11 +688,7 @@
         const v = Math.abs(distance) / dt;
         speed = Math.max(speedNow(now), v);
         speedAt = now;
-        if (!running) {
-          running = true;
-          lastFrame = 0;
-          requestAnimationFrame(tick);
-        }
+        wake();
       }
 
       function onScroll() {
@@ -553,7 +711,7 @@
       function tick(now) {
         const dt = lastFrame ? Math.min(now - lastFrame, 50) : 16.67;
         lastFrame = now;
-        const target = window.scrollY > COMPACT_AT ? 1 : 0;
+        const target = html.classList.contains('editing') || window.scrollY > COMPACT_AT ? 1 : 0;
         // Ngừng cuộn thì "tốc độ cuộn" nguội dần, tựa đề chậm lại tới mức chậm nhất
         const rate = reduceMotion
           ? Infinity
@@ -570,6 +728,195 @@
       window.addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
       window.addEventListener('touchmove', onTouchMove, { passive: true });
       window.addEventListener('resize', measure);
+      window.addEventListener('modechange', wake);    // vào / ra chế độ viết
+    })();
+  </script>
+
+  <script>
+    /*
+     * CHẾ ĐỘ VIẾT
+     *
+     * Bấm "create":
+     *   1. các bài đang hiện trượt xuống, ra khỏi tờ giấy;
+     *   2. bài viết được ẩn hẳn, trang về đầu; tờ giấy hạ nhẹ về chỗ ban đầu (không giật);
+     *   3. còn lại tựa đề nhỏ ở góc trái, nút "exit" ở góc phải, phần dưới là vùng soạn thảo.
+     *      Ô soạn thảo lấp kín tờ giấy và cao thêm theo số dòng, nên chỉ cuộn được
+     *      khi chữ dài quá phần nhìn thấy.
+     * Bấm "exit" (hoặc Esc):
+     *   - nếu chữ khác bản nháp đã lưu: hỏi "Save draft?" (Save / Discard; Esc hoặc bấm ra
+     *     ngoài hộp = ở lại viết tiếp);
+     *   - rồi bài viết trượt từ dưới lên, trang quay về đúng chỗ đang đọc lúc bấm create.
+     * Bản nháp lưu trong trình duyệt (localStorage): chỉ máy đang dùng thấy, chưa đăng đi đâu.
+     */
+    (() => {
+      // ---- Các thông số có thể chỉnh ----
+      const OUT_MS = 450;          // bài viết trượt ra (nhanh dần)
+      const IN_MS = 450;           // bài viết trượt về (chậm dần)
+      const SETTLE_MS = 350;       // tờ giấy hạ / nâng về chỗ
+      const FADE_MS = 200;         // chữ đang viết mờ đi khi thoát
+      const DRAFT_KEY = 'notefound:draft';
+
+      const html = document.documentElement;
+      const page = document.querySelector('.page');
+      const masthead = document.querySelector('.masthead');
+      const posts = document.querySelector('.posts');
+      const writer = document.querySelector('.writer');
+      const editor = document.querySelector('.editor');
+      const btn = document.querySelector('.mode-btn');
+      const box = document.querySelector('.draft-box');
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const ms = t => (reduceMotion ? 0 : t);
+
+      let mode = 'reading';        // reading → entering → writing → leaving → reading
+      let savedY = 0;              // vị trí cuộn lúc bấm create
+      let draft = '';              // bản nháp đang lưu trong trình duyệt
+
+      // ---- Bản nháp (trình duyệt có thể chặn localStorage, ví dụ chế độ ẩn danh: bỏ qua) ----
+      function readDraft() {
+        try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; }
+      }
+      function writeDraft(text) {
+        draft = text;
+        try {
+          if (text) localStorage.setItem(DRAFT_KEY, text);
+          else localStorage.removeItem(DRAFT_KEY);
+        } catch { /* không lưu được thì thôi */ }
+      }
+      // Chữ trong ô; toàn khoảng trắng thì coi như trống
+      const current = () => (editor.value.trim() ? editor.value : '');
+      const unsaved = () => current() !== draft;
+
+      function setMode(next) {
+        mode = next;
+        window.dispatchEvent(new Event('modechange'));   // báo script tựa đề
+      }
+
+      // Đổi chỗ trong trang (ẩn / hiện, cuộn) mà tờ giấy không bị giật: đo đầu trang trước
+      // và sau khi đổi, rồi cho tờ giấy trượt từ chỗ cũ về chỗ mới. Dùng thuộc tính
+      // "translate" riêng, không đụng "transform" mà script khoảng hở cuối trang đang dùng.
+      function keepPageStill(change) {
+        const before = masthead.getBoundingClientRect().top;
+        change();
+        const after = masthead.getBoundingClientRect().top;
+        if (Math.abs(before - after) > 0.5 && !reduceMotion) {
+          page.animate([{ translate: `0 ${before - after}px` }, { translate: '0 0' }],
+            { duration: SETTLE_MS, easing: 'ease-out' });
+        }
+      }
+
+      // Ô soạn thảo cao bằng nội dung (ít chữ thì lấp kín tờ giấy, nhờ CSS flex).
+      // Đặt "auto" để đo lại có thể làm trang ngắn đi một khoảnh khắc và trình duyệt kéo
+      // vị trí cuộn lên, nên giữ lại vị trí cuộn rồi trả về.
+      // Chữ còn vừa trong phần lấp kín thì không đặt chiều cao (tránh làm tròn số làm
+      // trang dư ra 1px và cuộn được).
+      function fit() {
+        const y = window.scrollY;
+        editor.style.height = '';
+        if (editor.scrollHeight > editor.clientHeight + 1) {
+          editor.style.height = editor.scrollHeight + 'px';
+        }
+        if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+      }
+
+      // Đang gõ ở cuối bài mà dòng mới lọt xuống dưới mép màn hình: cuộn theo
+      function followCaret() {
+        if (editor.selectionEnd < editor.value.length) return;   // đang sửa giữa bài: để yên
+        const over = editor.getBoundingClientRect().bottom - (window.innerHeight - 16);
+        if (over > 0) window.scrollBy({ top: over, behavior: 'instant' });
+      }
+
+      // ---- Vào chế độ viết ----
+      function enter() {
+        if (mode !== 'reading') return;
+        savedY = window.scrollY;
+        draft = readDraft();
+        editor.value = draft;
+        btn.textContent = 'exit';
+        html.classList.add('editing', 'moving');
+        setMode('entering');
+        // Đặt con trỏ vào ô NGAY lúc bấm (điện thoại chỉ mở bàn phím nếu làm ngay trong
+        // lúc bấm), không cho trình duyệt tự cuộn tới ô; ô vẫn trong suốt tới khi hiện ra.
+        editor.focus({ preventScroll: true });
+        editor.setSelectionRange(editor.value.length, editor.value.length);
+
+        const slide = posts.animate(
+          [{ transform: 'translateY(0)' }, { transform: `translateY(${window.innerHeight}px)` }],
+          { duration: ms(OUT_MS), easing: 'ease-in', fill: 'forwards' });
+        slide.finished.then(() => {
+          keepPageStill(() => {
+            posts.hidden = true;
+            slide.cancel();                              // bỏ phép dời, bài đã ẩn
+            html.classList.add('writing');
+            html.classList.remove('moving');
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            fit();
+          });
+          setMode('writing');
+        });
+      }
+
+      // ---- Thoát: hỏi lưu nháp nếu cần ----
+      function requestExit() {
+        if (mode !== 'writing' || box.open) return;
+        if (!unsaved()) { leave(); return; }
+        box.returnValue = '';
+        box.showModal();
+      }
+
+      box.addEventListener('close', () => {
+        if (box.returnValue === 'save') { writeDraft(current()); leave(); }
+        else if (box.returnValue === 'discard') { writeDraft(''); leave(); }
+        else editor.focus({ preventScroll: true });     // Esc / bấm ra ngoài: viết tiếp
+      });
+      // Bấm vào phần mờ quanh hộp (chính thẻ dialog, ngoài khung chữ) = ở lại viết tiếp
+      box.addEventListener('click', e => { if (e.target === box) box.close(''); });
+
+      function leave() {
+        setMode('leaving');
+        editor.blur();
+        writer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms(FADE_MS), fill: 'forwards' })
+          .finished.then(fade => {
+            keepPageStill(() => {
+              html.classList.add('moving');
+              html.classList.remove('writing', 'editing');   // ẩn hẳn vùng soạn thảo
+              btn.textContent = 'create';
+              posts.hidden = false;
+              window.scrollTo({ top: savedY, behavior: 'instant' });
+            });
+            fade.cancel();
+            editor.value = '';
+            editor.style.height = '';
+            window.dispatchEvent(new Event('modechange'));   // tựa đề tính lại theo vị trí cuộn
+            const slide = posts.animate(
+              [{ transform: `translateY(${window.innerHeight}px)` }, { transform: 'translateY(0)' }],
+              { duration: ms(IN_MS), easing: 'ease-out' });
+            return slide.finished;
+          })
+          .then(() => {
+            html.classList.remove('moving');
+            setMode('reading');
+          });
+      }
+
+      btn.addEventListener('click', () => (mode === 'reading' ? enter() : requestExit()));
+
+      editor.addEventListener('input', () => { fit(); followCaret(); });
+      window.addEventListener('resize', () => { if (mode === 'writing') fit(); });
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !e.isComposing && mode === 'writing' && !box.open) {
+          e.preventDefault();
+          requestExit();
+        }
+      });
+
+      // Đóng tab / tải lại trang khi còn chữ chưa lưu: trình duyệt hiện thông báo "Rời trang này?"
+      window.addEventListener('beforeunload', e => {
+        if (html.classList.contains('editing') && unsaved()) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
     })();
   </script>
 
