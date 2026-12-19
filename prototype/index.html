@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bản thử — nền nét vẽ hỗn loạn</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+    }
+
+    /* Lớp nền: canvas phủ kín màn hình, đứng yên khi cuộn trang */
+    #scribbles {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 0;
+    }
+
+    /* Tờ giấy trắng ở giữa, nơi bài viết sẽ nằm */
+    .page {
+      position: relative;
+      z-index: 1;
+      width: min(75vw, 1100px);
+      margin: 12vh auto 0;
+      min-height: 88vh;              /* chạm tới đáy màn hình như trong ảnh */
+      background: #fff;
+      border-radius: 6px 6px 0 0;
+      box-shadow: 0 0 70px 8px rgba(0, 0, 0, 0.30);
+      /* Cho tờ giấy (kèm bóng mờ) nằm trên một lớp riêng: trình duyệt vẽ bóng
+         một lần rồi dùng lại, không vẽ lại mỗi khi nền phía sau chuyển động. */
+      will-change: transform;
+    }
+
+    /* Điện thoại: tờ giấy rộng hơn, sát lên trên hơn */
+    @media (max-width: 700px) {
+      .page {
+        width: 90vw;
+        margin-top: 8vh;
+        min-height: 92vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scribbles" aria-hidden="true"></canvas>
+
+  <main class="page">
+    <!-- Nội dung bài viết sẽ nằm ở đây -->
+  </main>
+
+  <script>
+    /*
+     * NỀN NÉT VẼ HỖN LOẠN
+     * Mỗi "nét" là một đường cong mềm đi qua vài điểm neo.
+     * Mỗi điểm neo tự đi lang thang theo hướng ngẫu nhiên, đổi hướng liên tục,
+     * nên đường cong luôn uốn éo, thắt nút, không lặp lại.
+     */
+
+    // ---- Các thông số có thể chỉnh ----
+    const COLORS = [
+      '#b00000', // đỏ sẫm
+      '#00b860', // xanh lá
+      '#10c0e0', // xanh lơ
+      '#7f4fff', // tím
+      '#ff8a00', // cam
+      '#ff2d8a', // hồng
+      '#f5c400', // vàng
+      '#2b5cff', // xanh dương
+    ];
+    const POINTS_PER_LINE = 9;   // nhiều điểm = nét dài, nhiều vòng hơn
+    const LINE_WIDTH = 3;        // độ dày nét (px), cố định suốt chiều dài nét
+    const SPEED = 0.0012;        // tốc độ, tính theo kích thước màn hình
+    const TURN = 0.006;          // mức "bẻ lái" ngẫu nhiên (càng lớn càng loạn)
+    const SEGMENT_MAX = 0.3;     // khoảng cách tối đa giữa 2 điểm liền kề (theo cạnh ngắn màn hình)
+
+    const canvas = document.getElementById('scribbles');
+    const ctx = canvas.getContext('2d');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let W = 0, H = 0;
+    let lines = [];
+
+    const rand = (a, b) => a + Math.random() * (b - a);
+
+    // Đặt lại kích thước canvas theo màn hình (nét vẫn sắc trên màn hình độ phân giải cao)
+    function resize() {
+      const oldW = W, oldH = H;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Giữ vị trí tương đối của các điểm khi đổi kích thước cửa sổ
+      if (oldW && oldH) {
+        for (const line of lines) {
+          for (const p of line.points) {
+            p.x *= W / oldW;
+            p.y *= H / oldH;
+          }
+        }
+      }
+    }
+
+    // Tạo một nét: các điểm nối nhau bằng những bước ngẫu nhiên
+    function makeLine(color) {
+      const step = Math.min(W, H) * 0.28;
+      let x = rand(0, W), y = rand(0, H);
+      const points = [];
+      for (let i = 0; i < POINTS_PER_LINE; i++) {
+        points.push({
+          x, y,
+          angle: rand(0, Math.PI * 2),
+          turn: 0,                 // tốc độ xoay hiện tại của điểm
+          speed: rand(0.6, 1.4),
+        });
+        const a = rand(0, Math.PI * 2);
+        x += Math.cos(a) * step;
+        y += Math.sin(a) * step;
+      }
+
+      // Hai đầu nét được đặt ra ngoài mép màn hình, để không bao giờ thấy đầu nét.
+      const last = points.length - 1;
+      for (const [end, neighbor] of [[points[0], points[1]], [points[last], points[last - 1]]]) {
+        end.u = nearestU(neighbor.x, neighbor.y);   // vị trí trên vòng quanh màn hình (0 → 1)
+        [end.x, end.y] = edgePos(end.u);
+      }
+      return { color, points };
+    }
+
+    // Đổi u (0 → 1) thành toạ độ trên một hình chữ nhật nằm ngoài màn hình,
+    // cách mép EDGE_OUT px. Đi hết một vòng: cạnh trên → phải → dưới → trái.
+    const EDGE_OUT = 40;
+    function edgePos(u) {
+      const x0 = -EDGE_OUT, y0 = -EDGE_OUT;
+      const w = W + 2 * EDGE_OUT, h = H + 2 * EDGE_OUT;
+      let d = u * 2 * (w + h);
+      if (d < w) return [x0 + d, y0];
+      d -= w;
+      if (d < h) return [x0 + w, y0 + d];
+      d -= h;
+      if (d < w) return [x0 + w - d, y0 + h];
+      d -= w;
+      return [x0, y0 + h - d];
+    }
+
+    // Ngược lại với edgePos: điểm trên vòng ngoài gần (x, y) nhất, trả về u (0 → 1)
+    function nearestU(x, y) {
+      const x0 = -EDGE_OUT, y0 = -EDGE_OUT;
+      const w = W + 2 * EDGE_OUT, h = H + 2 * EDGE_OUT;
+      const cx = Math.max(x0, Math.min(x0 + w, x));
+      const cy = Math.max(y0, Math.min(y0 + h, y));
+      const top = cy - y0, right = x0 + w - cx, bottom = y0 + h - cy, left = cx - x0;
+      const m = Math.min(top, right, bottom, left);
+      let d;
+      if (m === top) d = cx - x0;
+      else if (m === right) d = w + (cy - y0);
+      else if (m === bottom) d = w + h + (x0 + w - cx);
+      else d = 2 * w + h + (y0 + h - cy);
+      return d / (2 * (w + h));
+    }
+
+    // Đầu nét trượt dọc vòng ngoài màn hình, bám theo điểm kế bên nó,
+    // để đoạn cuối nét luôn ngắn (không kéo dài cắt ngang màn hình).
+    function moveEdge(p, neighbor, dt) {
+      let diff = nearestU(neighbor.x, neighbor.y) - p.u;
+      diff -= Math.round(diff);                      // đi đường ngắn nhất quanh vòng
+      const maxStep = 0.0006 * dt * (reduceMotion ? 0.15 : 1);
+      p.u += Math.max(-maxStep, Math.min(maxStep, diff * 0.02 * dt));
+      p.u = (p.u + 1) % 1;
+      [p.x, p.y] = edgePos(p.u);
+    }
+
+    // Giữ các điểm của một nét gần nhau như một sợi dây: hai điểm liền kề
+    // không được xa nhau quá SEGMENT_MAX; vượt quá thì cả hai bị kéo lại từ từ.
+    // Nhờ vậy mỗi nét có chiều dài ổn định, không dài ra theo thời gian.
+    function keepTogether(points, dt) {
+      const maxLen = SEGMENT_MAX * Math.min(W, H);
+      for (let i = 1; i < points.length - 2; i++) {
+        const a = points[i], b = points[i + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxLen) {
+          const k = Math.min((dist - maxLen) / dist * 0.05 * dt, 0.5);
+          a.x += dx * k; a.y += dy * k;
+          b.x -= dx * k; b.y -= dy * k;
+        }
+      }
+    }
+
+    // Di chuyển mỗi điểm: đổi hướng ngẫu nhiên, bị kéo về khi đi quá xa màn hình.
+    // Không đổi hướng giật cục mỗi khung hình; thay vào đó "tốc độ xoay" đổi dần,
+    // nên điểm đi theo đường vòng mượt nhưng vẫn khó đoán.
+    function move(p, dt) {
+      p.turn += (Math.random() - 0.5) * TURN * dt;
+      p.turn *= Math.pow(0.97, dt);              // hãm lại để không xoay tít mãi
+      p.angle += p.turn * dt;
+      p.speed += (Math.random() - 0.5) * 0.02 * dt;
+      p.speed = Math.max(0.4, Math.min(1.6, p.speed));
+
+      // Ra khỏi màn hình thì từ từ quay về: càng đi xa càng bị kéo mạnh,
+      // nên điểm vòng lại êm thay vì bẻ lái gắt.
+      const out = Math.max(-p.x, p.x - W, -p.y, p.y - H, 0);
+      if (out > 0) {
+        const pull = Math.min(out / (0.15 * Math.min(W, H)), 1) * 0.04;
+        const toCenter = Math.atan2(H / 2 - p.y, W / 2 - p.x);
+        let diff = toCenter - p.angle;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        p.angle += diff * pull * dt;
+      }
+
+      const v = SPEED * Math.min(W, H) * p.speed * (reduceMotion ? 0.15 : 1);
+      p.x += Math.cos(p.angle) * v * dt;
+      p.y += Math.sin(p.angle) * v * dt;
+    }
+
+    // Vẽ một nét thành MỘT đường liền, độ dày cố định.
+    // Đường cong đi qua đúng các điểm neo theo kiểu "centripetal Catmull-Rom":
+    // khác kiểu thường, nó không tự thắt nút hay gập nhọn khi hai điểm đi sát nhau
+    // (Yuksel, Schaefer & Keyser, "On the parameterization of Catmull-Rom curves", 2009).
+    // Mỗi đoạn được đổi sang đường cong Bézier để trình duyệt vẽ mịn, khử răng cưa.
+    function drawLine(line) {
+      const pts = line.points;
+      const n = pts.length;
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = LINE_WIDTH;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 0; i < n - 1; i++) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        // Ở hai đầu nét không có điểm trước/sau: tạo điểm "ảo" đối xứng
+        const p0 = i > 0 ? pts[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+        const p3 = i < n - 2 ? pts[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+        const [c1, c2] = centripetalControls(p0, p1, p2, p3);
+        ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
+      }
+      ctx.stroke();
+    }
+
+    // Tính 2 điểm điều khiển Bézier cho đoạn p1 → p2 (centripetal, alpha = 0.5).
+    function centripetalControls(p0, p1, p2, p3) {
+      const EPS = 1e-4; // tránh chia cho 0 khi hai điểm trùng nhau
+      const d1 = Math.sqrt(Math.hypot(p1.x - p0.x, p1.y - p0.y)) + EPS;
+      const d2 = Math.sqrt(Math.hypot(p2.x - p1.x, p2.y - p1.y)) + EPS;
+      const d3 = Math.sqrt(Math.hypot(p3.x - p2.x, p3.y - p2.y)) + EPS;
+
+      const a = 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2, A = 3 * d1 * (d1 + d2);
+      const b = 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2, B = 3 * d3 * (d3 + d2);
+      return [
+        {
+          x: (d1 * d1 * p2.x - d2 * d2 * p0.x + a * p1.x) / A,
+          y: (d1 * d1 * p2.y - d2 * d2 * p0.y + a * p1.y) / A,
+        },
+        {
+          x: (d3 * d3 * p1.x - d2 * d2 * p3.x + b * p2.x) / B,
+          y: (d3 * d3 * p1.y - d2 * d2 * p3.y + b * p2.y) / B,
+        },
+      ];
+    }
+
+    let last = 0;
+    function frame(now) {
+      // dt = số "khung hình chuẩn 60fps" đã trôi qua, để tốc độ đều trên mọi máy
+      const dt = last ? Math.min((now - last) / 16.67, 3) : 1;
+      last = now;
+
+      ctx.clearRect(0, 0, W, H);
+      for (const line of lines) {
+        const pts = line.points;
+        for (let i = 1; i < pts.length - 1; i++) move(pts[i], dt);   // các điểm giữa
+        keepTogether(pts, dt);
+        moveEdge(pts[0], pts[1], dt);                                 // hai đầu nét
+        moveEdge(pts[pts.length - 1], pts[pts.length - 2], dt);
+        drawLine(line);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    resize();
+    lines = COLORS.map(makeLine);
+    window.addEventListener('resize', resize);
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
