@@ -1,40 +1,49 @@
 /*
- * KHO BÀI VIẾT (store.js)
+ * KHO BÀI VIẾT (store.js) · dùng Supabase
  *
- * Mọi bài viết nằm trong MỘT file của repo: content/posts.json
+ * Bài viết nằm trong bảng `posts` của cơ sở dữ liệu Supabase (dự án "note-found").
  *
- *  - Khách xem trang: tải file đó từ GitHub Pages (file tĩnh, ai cũng tải được).
- *  - Khoa (đã đăng nhập bằng token): đọc và ghi file đó qua GitHub API.
- *    Mỗi lần đăng / sửa / xoá bài = một commit vào repo, nên lịch sử bài nằm trong git.
- *    GitHub Pages tự build lại khoảng 1 phút sau đó, rồi khách mới thấy thay đổi.
+ *  - Khách xem trang: đọc bài thẳng từ Supabase. Luật bảo vệ trong cơ sở dữ liệu (RLS:
+ *    Row Level Security) chỉ trả về bài công khai, và từ chối mọi lần ghi.
+ *  - Khoa: đăng nhập bằng tài khoản GitHub (qua Supabase). Tài khoản của Khoa nằm trong
+ *    bảng `owners`, nên được đọc cả bài riêng tư và được đăng / sửa / xoá bài.
+ *    Thay đổi hiện lên trang NGAY, không phải chờ GitHub Pages build lại.
  *
- * Token: một chuỗi bí mật do GitHub cấp (fine-grained personal access token), chỉ có quyền
- * "Contents: Read and write" trên riêng repo MyLegacy. Token chỉ nằm trong trình duyệt của
- * Khoa (localStorage) và chỉ được gửi tới api.github.com. Không có token thì GitHub từ chối
- * mọi lần ghi, dù ai đó tự mò ra công cụ viết.
+ * Hai chuỗi SUPABASE_URL và SUPABASE_KEY bên dưới là thông tin CÔNG KHAI (ai mở trang cũng
+ * thấy), giống địa chỉ nhà: biết địa chỉ không có nghĩa là vào được nhà. Khoá thật là các
+ * luật RLS trong supabase/1-schema.sql, chạy ở phía server.
  *
- * Nguồn: GitHub Docs, "REST API endpoints for repository contents" (đọc / ghi file)
- * và "Managing your personal access tokens".
+ * Thư viện supabase-js được nạp trong index.html (thẻ <script> ngay trước file này).
+ * Nguồn: Supabase Docs "Row Level Security", "Login with GitHub",
+ * "JavaScript Client Library" (select / insert / update / delete, signInWithOAuth).
  */
 const NoteStore = (() => {
   // ---- Các thông số ----
-  const OWNER = 'KhoaNotFound';
-  const REPO = 'MyLegacy';
-  const BRANCH = 'main';
-  const PATH = 'content/posts.json';             // đường dẫn trong repo
-  const STATIC_URL = 'content/posts.json';       // cùng file đó trên GitHub Pages
-  const TOKEN_KEY = 'notefound:token';
-  // Tên ghi trên commit: dùng địa chỉ noreply của GitHub để không lộ email thật
-  const AUTHOR = { name: 'KhoaNotFound', email: '171642126+KhoaNotFound@users.noreply.github.com' };
-  const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+  const SUPABASE_URL = 'https://ramtdtuyveiqpiftttcz.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_wtkB0CxnF1nTSJlGTju6zA_RZl9Td3U';   // khoá công khai
+  const OWNER_HINT_KEY = 'notefound:owner';   // nhớ "máy này đang là Khoa" để hiện công cụ ngay
+  const JUST_LOGGED_IN = 'notefound:login';   // đánh dấu vừa bấm "Log in with GitHub"
+  const OFFSET = '+07:00';                    // ngày giờ của bài hiển thị theo giờ Việt Nam
+
+  // Dọn token GitHub của cách đăng nhập cũ (không còn dùng)
+  try { localStorage.removeItem('notefound:token'); } catch { /* bỏ qua */ }
+
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: {
+      flowType: 'pkce',            // GitHub trả về ?code=…, thư viện đổi nó ra phiên đăng nhập
+      persistSession: true,        // nhớ đăng nhập trên máy này (localStorage)
+      autoRefreshToken: true,      // tự gia hạn phiên, không phải đăng nhập lại
+      detectSessionInUrl: true,
+    },
+  });
 
   /*
    * Lỗi có phân loại, để trang báo đúng cho Khoa:
-   *   network   không gọi được GitHub (mất mạng)
-   *   auth      token sai hoặc hết hạn (đã tự đăng xuất)
-   *   forbidden token đúng nhưng không có quyền ghi
+   *   network   không gọi được Supabase (mất mạng)
+   *   auth      chưa đăng nhập / phiên đã hết (đã tự đăng xuất)
+   *   forbidden đăng nhập rồi nhưng tài khoản không phải chủ trang
    *   missing   bài không còn (đã xoá ở máy khác)
-   *   other     lỗi khác (kèm mã lỗi của GitHub)
+   *   other     lỗi khác (kèm lời báo của Supabase)
    */
   class StoreError extends Error {
     constructor(kind, message) {
@@ -43,165 +52,201 @@ const NoteStore = (() => {
     }
   }
 
-  // ---- Token (trình duyệt có thể chặn localStorage: coi như chưa đăng nhập) ----
-  function getToken() {
-    try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+  // Lỗi của supabase-js → StoreError
+  function toStoreError(error) {
+    const message = String((error && error.message) || error);
+    const code = error && error.code;
+    if (/fetch|network|load failed/i.test(message)) return new StoreError('network', message);
+    if (code === '42501') return new StoreError('forbidden', message);        // RLS từ chối
+    if (code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(message)) {
+      return new StoreError('auth', message);                                 // phiên hỏng / hết hạn
+    }
+    return new StoreError('other', message);
   }
-  function setToken(token) {
+
+  // ---- Có phải Khoa không ----
+  // Đọc nhanh từ lần kiểm tra trước (để công cụ hiện ngay lúc mở trang),
+  // rồi `ready` hỏi lại server cho chắc.
+  function readHint() {
+    try { return localStorage.getItem(OWNER_HINT_KEY) === '1'; } catch { return false; }
+  }
+  function setOwnerFlag(on) {
+    owner = on;
     try {
-      if (token) localStorage.setItem(TOKEN_KEY, token);
-      else localStorage.removeItem(TOKEN_KEY);
+      if (on) localStorage.setItem(OWNER_HINT_KEY, '1');
+      else localStorage.removeItem(OWNER_HINT_KEY);
     } catch { /* bỏ qua */ }
   }
-  const isOwner = () => Boolean(getToken());
-  const logout = () => setToken('');
+  let owner = readHint();
 
-  // ---- Đổi chữ (có dấu tiếng Việt) ↔ base64, dạng mà GitHub API dùng cho nội dung file ----
-  function toBase64(text) {
-    const bytes = new TextEncoder().encode(text);           // chữ → các byte UTF-8
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(binary);
-  }
-  function fromBase64(b64) {
-    const binary = atob(b64.replace(/\s/g, ''));
-    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-    return new TextDecoder().decode(bytes);                 // các byte UTF-8 → chữ
+  // Hỏi server: người đang đăng nhập có nằm trong bảng `owners` không (hàm is_owner()).
+  async function checkOwner() {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) return false;
+    const { data, error } = await db.rpc('is_owner');
+    if (error) throw toStoreError(error);
+    return data === true;
   }
 
-  // Gọi GitHub API kèm token. Token sai / hết hạn (401) thì tự đăng xuất.
-  async function api(path, options = {}, token = getToken()) {
-    let res;
+  function takeFlag(key) {
     try {
-      res = await fetch(API + path, {
-        ...options,
-        cache: 'no-store',                                  // luôn lấy bản mới nhất
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          Authorization: `Bearer ${token}`,
-          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        },
-      });
-    } catch {
-      throw new StoreError('network', 'network');
-    }
-    if (res.status === 401) {
-      if (token === getToken()) logout();
-      throw new StoreError('auth', 'auth');
-    }
-    if (res.status === 403) throw new StoreError('forbidden', 'forbidden');
-    return res;
-  }
-
-  const clean = data => ({ posts: Array.isArray(data && data.posts) ? data.posts : [] });
-
-  // Đọc file bài viết qua API: được nội dung + sha (mã phiên bản của file, cần khi ghi)
-  async function readRemote() {
-    const res = await api(`/contents/${PATH}?ref=${BRANCH}`);
-    if (!res.ok) throw new StoreError('other', String(res.status));
-    const file = await res.json();
-    return { data: clean(JSON.parse(fromBase64(file.content))), sha: file.sha };
+      const had = sessionStorage.getItem(key) === '1';
+      sessionStorage.removeItem(key);
+      return had;
+    } catch { return false; }
   }
 
   /*
-   * Ghi một thay đổi: đọc bản mới nhất → áp thay đổi → ghi lên kèm sha vừa đọc.
-   * Nếu file vừa bị sửa ở máy khác (sha cũ, GitHub trả 409), đọc lại và thử thêm một lần.
-   * `change(data)` sửa trực tiếp data.posts và trả về lời ghi chú cho commit.
-   * Trả về danh sách bài sau khi ghi.
+   * Kiểm tra lúc mở trang. Trả về { owner, changed, justLoggedIn, notOwner }:
+   *   owner         đúng là Khoa
+   *   changed       khác với lần nhớ trước (ví dụ phiên đã hết ở máy này)
+   *   justLoggedIn  vừa đăng nhập GitHub xong và quay về trang
+   *   notOwner      đăng nhập bằng một tài khoản GitHub không phải của Khoa (đã đăng xuất ngay)
+   * Mất mạng thì giữ nguyên trạng thái cũ.
    */
-  async function commit(change) {
-    for (let attempt = 1; ; attempt++) {
-      const { data, sha } = await readRemote();
-      const message = change(data);
-      const res = await api(`/contents/${PATH}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          message,
-          content: toBase64(JSON.stringify(data, null, 2) + '\n'),
-          sha,
-          branch: BRANCH,
-          author: AUTHOR,
-          committer: AUTHOR,
-        }),
-      });
-      if (res.ok) return data.posts;
-      if (res.status === 409 && attempt < 2) continue;
-      throw new StoreError('other', String(res.status));
+  const ready = (async () => {
+    const before = owner;
+    const justLoggedIn = takeFlag(JUST_LOGGED_IN);
+    let notOwner = false;
+    try {
+      const yes = await checkOwner();
+      if (!yes) {
+        const { data: { session } } = await db.auth.getSession();
+        if (session) {                                      // có đăng nhập nhưng không phải Khoa
+          notOwner = true;
+          await db.auth.signOut({ scope: 'local' });
+        }
+      }
+      setOwnerFlag(yes);
+    } catch { /* mất mạng: giữ nguyên */ }
+    return { owner, changed: owner !== before, justLoggedIn, notOwner };
+  })();
+
+  // Phiên đăng nhập bị huỷ (đăng xuất ở tab khác, hết hạn hẳn): bỏ quyền ngay
+  db.auth.onAuthStateChange(event => {
+    if (event === 'SIGNED_OUT') setOwnerFlag(false);
+  });
+
+  // ---- Ngày giờ ----
+  // "2026-11-29T17:00:00+00:00" (server lưu theo UTC) → "2026-11-30T00:00:00+07:00"
+  function toLocalISO(value) {
+    const d = new Date(value);
+    const shifted = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+    return shifted.toISOString().slice(0, 19) + OFFSET;
+  }
+
+  // Một dòng của bảng posts → dạng bài mà trang dùng
+  const toPost = row => ({
+    id: row.id,
+    date: toLocalISO(row.created_at),
+    updated: row.updated_at ? toLocalISO(row.updated_at) : null,
+    title: row.title,
+    body: row.body,
+    visibility: row.visibility,
+  });
+
+  // Mã bài mới: ngày viết + 4 ký tự ngẫu nhiên, ví dụ "2026-12-22-k3x9"
+  function newId() {
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const random = Array.from(crypto.getRandomValues(new Uint8Array(4)),
+      n => chars[n % chars.length]).join('');
+    return `${toLocalISO(new Date()).slice(0, 10)}-${random}`;
+  }
+
+  // Trước khi ghi: phải đang đăng nhập (chưa thì báo 'auth' và bỏ quyền)
+  async function requireSession() {
+    let session;
+    try { ({ data: { session } } = await db.auth.getSession()); }
+    catch (err) { throw toStoreError(err); }
+    if (!session) {
+      setOwnerFlag(false);
+      throw new StoreError('auth', 'auth');
     }
   }
 
-  // Giờ địa phương kèm múi giờ, ví dụ "2026-12-22T21:05:00+07:00"
-  function localISO(d = new Date()) {
-    const pad = n => String(Math.abs(n)).padStart(2, '0');
-    const off = -d.getTimezoneOffset();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-      `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
-      `${off >= 0 ? '+' : '-'}${pad(Math.trunc(off / 60))}:${pad(off % 60)}`;
+  // Chạy một lệnh của supabase-js, đổi lỗi ra StoreError
+  async function run(query) {
+    let result;
+    try { result = await query; }
+    catch (err) { throw toStoreError(err); }
+    if (result.error) {
+      const err = toStoreError(result.error);
+      if (err.kind === 'auth') setOwnerFlag(false);
+      throw err;
+    }
+    return result.data;
   }
 
   // ---- Những gì trang dùng ----
+  async function loadPosts() {
+    const rows = await run(db.from('posts')
+      .select('id, title, body, visibility, created_at, updated_at')
+      .order('created_at', { ascending: false }));
+    return rows.map(toPost);
+  }
+
+  // Sửa / xoá không trúng dòng nào: bài đã mất (nếu là Khoa) hoặc không có quyền
+  function nothingChanged() {
+    return owner ? new StoreError('missing', 'missing') : new StoreError('forbidden', 'forbidden');
+  }
+
   return {
     StoreError,
-    isOwner,
-    logout,
+    ready,
+    isOwner: () => owner,
 
-    // Kiểm tra token rồi mới lưu: token phải đọc được repo và chủ token có quyền ghi.
-    async login(token) {
-      token = token.trim();
-      if (!token) throw new StoreError('auth', 'auth');
-      const res = await api('', {}, token);
-      if (!res.ok) throw new StoreError('other', String(res.status));
-      const repo = await res.json();
-      if (!(repo.permissions && repo.permissions.push)) throw new StoreError('forbidden', 'forbidden');
-      setToken(token);
+    // Chuyển sang trang đăng nhập của GitHub; xong GitHub đưa về lại đúng trang này
+    async login() {
+      try { sessionStorage.setItem(JUST_LOGGED_IN, '1'); } catch { /* bỏ qua */ }
+      const { error } = await db.auth.signInWithOAuth({
+        provider: 'github',
+        options: { redirectTo: location.origin + location.pathname },
+      });
+      if (error) throw toStoreError(error);
     },
 
-    // Danh sách bài, mới nhất ở trên. Khoa đọc qua API (bản mới nhất, kể cả khi
-    // GitHub Pages chưa build xong); đọc API lỗi thì dùng file tĩnh như khách.
-    async loadPosts() {
-      if (isOwner()) {
-        try { return (await readRemote()).data.posts; }
-        catch (err) { if (err.kind === 'auth') { /* đã đăng xuất: đọc như khách */ } }
-      }
-      let res;
-      try { res = await fetch(STATIC_URL, { cache: 'no-cache' }); }   // no-cache: hỏi lại bản mới
-      catch { throw new StoreError('network', 'network'); }
-      if (!res.ok) throw new StoreError('other', String(res.status));
-      return clean(await res.json()).posts;
+    // Đăng xuất trên máy này
+    async logout() {
+      setOwnerFlag(false);
+      try { await db.auth.signOut({ scope: 'local' }); } catch { /* đã bỏ quyền ở máy này */ }
     },
+
+    // Danh sách bài, mới nhất ở trên (Khoa thấy cả bài riêng tư)
+    loadPosts,
 
     // Đăng bài mới; trả về { id, posts }
     async publish({ title, body }) {
-      const date = localISO();
-      const id = `${date.slice(0, 10)}-${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
-      const posts = await commit(data => {
-        data.posts.unshift({ id, date, updated: null, title, body });
-        return `Đăng bài: ${title}`;
-      });
-      return { id, posts };
+      await requireSession();
+      for (let attempt = 1; ; attempt++) {
+        const id = newId();
+        try {
+          await run(db.from('posts').insert({ id, title, body }));
+          return { id, posts: await loadPosts() };
+        } catch (err) {
+          // Trùng mã bài (rất hiếm): thử lại một lần với mã khác
+          if (attempt < 2 && /duplicate key/i.test(err.message)) continue;
+          throw err;
+        }
+      }
     },
 
     // Sửa bài (giữ nguyên id, nên link cũ vẫn dùng được); trả về danh sách bài
-    update(id, { title, body }) {
-      return commit(data => {
-        const post = data.posts.find(p => p.id === id);
-        if (!post) throw new StoreError('missing', 'missing');
-        Object.assign(post, { title, body, updated: localISO() });
-        return `Sửa bài: ${title}`;
-      });
+    async update(id, { title, body }) {
+      await requireSession();
+      const rows = await run(db.from('posts')
+        .update({ title, body, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('id'));
+      if (!rows.length) throw nothingChanged();
+      return loadPosts();
     },
 
     // Xoá bài; trả về danh sách bài
-    remove(id) {
-      return commit(data => {
-        const post = data.posts.find(p => p.id === id);
-        if (!post) throw new StoreError('missing', 'missing');
-        data.posts = data.posts.filter(p => p !== post);
-        return `Xoá bài: ${post.title}`;
-      });
+    async remove(id) {
+      await requireSession();
+      const rows = await run(db.from('posts').delete().eq('id', id).select('id'));
+      if (!rows.length) throw nothingChanged();
+      return loadPosts();
     },
   };
 })();

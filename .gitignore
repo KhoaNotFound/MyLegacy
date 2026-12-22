@@ -7,3 +7,8 @@
 /*.gif
 /*.webp
 /CLAUDE.md
+# bí mật: không bao giờ đưa lên repo
+/passwordSupabase.text
+*.secret
+.env
+.env.*

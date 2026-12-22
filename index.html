@@ -10,6 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300..700&display=swap">
+  <!-- Nơi chứa bài viết (Supabase): mở sẵn kết nối để bài tải nhanh hơn -->
+  <link rel="preconnect" href="https://ramtdtuyveiqpiftttcz.supabase.co" crossorigin>
 
   <script>
     // "js": máy có chạy JavaScript (để vẽ được tựa đề bằng nét).
@@ -17,7 +19,9 @@
     // Bật màn mở đầu ngay từ đầu, trước khi trang kịp hiện ra.
     // Ai đã tắt hiệu ứng chuyển động trong máy thì bỏ qua màn mở đầu.
     // Mở link tới một bài (…/#id) hoặc trang đăng nhập (…/?owner) thì vào thẳng, không chiếu màn mở đầu.
-    const direct = location.hash.length > 1 || new URLSearchParams(location.search).has('owner');
+    // Vừa đăng nhập GitHub xong quay về (…/?code=…) cũng vào thẳng.
+    const query = new URLSearchParams(location.search);
+    const direct = location.hash.length > 1 || query.has('owner') || query.has('code');
     if (!direct && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('intro');
       // Tải lại trang thì luôn bắt đầu từ đầu trang, để màn mở đầu khớp với tựa đề lớn
@@ -526,19 +530,22 @@
   <dialog class="login-box" aria-labelledby="login-question">
     <form>
       <p id="login-question"></p>
-      <input class="login-token" type="password" autocomplete="off" spellcheck="false"
-             placeholder="github_pat_…" aria-label="GitHub token">
       <div class="login-note" role="status"></div>
       <div class="box-actions">
         <button type="button" value="close">Close</button>
         <button type="button" value="logout" class="danger">Log out</button>
-        <button type="submit" value="login" class="main">Log in</button>
+        <button type="submit" value="login" class="main">Log in with GitHub</button>
       </div>
     </form>
   </dialog>
 
   <div class="backrooms-hint" id="backrooms-hint" aria-hidden="true">Scroll to the Backrooms?</div>
 
+  <!-- Thư viện của Supabase (bản cố định 2.121.0). "integrity": trình duyệt chỉ chạy file
+       nếu nội dung khớp đúng mã này, nên CDN có bị sửa file cũng không chạy được mã lạ. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+          integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"
+          crossorigin="anonymous"></script>
   <!-- Đọc / ghi bài viết (file riêng: store.js) -->
   <script src="store.js"></script>
 
@@ -911,10 +918,10 @@
      * CHẾ ĐỘ VIẾT + CÔNG CỤ CỦA KHOA
      *
      * Công cụ (Create, Publish / Save, exit, Edit, Delete) chỉ được TẠO RA khi Khoa đã đăng
-     * nhập trên máy này; khách không có các nút đó trên trang. Nhưng khoá thật nằm ở GitHub:
-     * không có token thì mọi lần ghi đều bị từ chối (xem store.js).
+     * nhập trên máy này; khách không có các nút đó trên trang. Nhưng khoá thật nằm ở Supabase:
+     * không phải tài khoản của Khoa thì mọi lần ghi đều bị từ chối (xem store.js).
      *
-     * Đăng nhập: mở …/MyLegacy/?owner, dán token, bấm Log in. Mở lại link đó để Log out.
+     * Đăng nhập: mở …/MyLegacy/?owner, bấm "Log in with GitHub". Mở lại link đó để Log out.
      *
      * Bấm "Create" (bài mới) hoặc "Edit" (một bài đã đăng):
      *   1. các bài đang hiện trượt xuống, ra khỏi tờ giấy;
@@ -922,7 +929,7 @@
      *   3. còn lại tựa đề nhỏ ở góc trái, "Publish" (hoặc "Save") và "exit" ở góc phải,
      *      phía dưới là ô tựa bài và ô nội dung. Ô nội dung lấp kín tờ giấy và cao thêm
      *      theo số dòng, nên chỉ cuộn được khi chữ dài quá phần nhìn thấy.
-     * Bấm "Publish" / "Save": gửi lên GitHub (store.js); xong thì thoát và hiện bài.
+     * Bấm "Publish" / "Save": gửi lên Supabase (store.js); xong thì thoát và hiện bài.
      *   Lỗi thì chữ vẫn ở trong ô và đã được giữ làm bản nháp.
      * Bấm "Delete" (cuối trang viết, chỉ khi sửa bài đã đăng): hỏi lại rồi mới xoá.
      * Bấm "exit" (hoặc Esc): nếu chữ khác bản đã lưu thì hỏi "Save draft?" (Save / Discard;
@@ -955,7 +962,6 @@
       const loginBox = document.querySelector('.login-box');
       const loginForm = loginBox.querySelector('form');
       const loginQuestion = loginBox.querySelector('#login-question');
-      const tokenInput = loginBox.querySelector('.login-token');
       const loginNote = loginBox.querySelector('.login-note');
       const loginBtn = loginBox.querySelector('[value="login"]');
       const logoutBtn = loginBox.querySelector('[value="logout"]');
@@ -968,7 +974,7 @@
       let editingId = null;        // id bài đang sửa; null = bài mới
       let original = { title: '', body: '' };   // nội dung lúc mở (bài đã đăng, hoặc trống)
       let baseline = original;     // bản đã lưu gần nhất (bản nháp, hoặc bản gốc)
-      let busy = false;            // đang gửi lên GitHub
+      let busy = false;            // đang gửi lên Supabase
 
       // ================= Công cụ: chỉ tạo ra khi là Khoa =================
       let tools = null, createBtn = null, publishBtn = null, deleteBtn = null;
@@ -1033,11 +1039,11 @@
       function explain(err, keptDraft) {
         const kept = keptDraft ? ' Your text is kept as a draft.' : '';
         switch (err && err.kind) {
-          case 'network': return "Couldn't reach GitHub." + kept;
-          case 'auth': return 'Your token is no longer valid. Log in again at ?owner.' + kept;
-          case 'forbidden': return "This token can't write to the repo (it needs “Contents: Read and write”)." + kept;
+          case 'network': return "Couldn't reach the server. Check your connection." + kept;
+          case 'auth': return "You're logged out. Log in again at ?owner." + kept;
+          case 'forbidden': return "This account can't write posts." + kept;
           case 'missing': return 'This post no longer exists (deleted on another device?).' + kept;
-          default: return `GitHub refused (${err && err.message}).` + kept;
+          default: return `The server refused (${err && err.message}).` + kept;
         }
       }
 
@@ -1207,8 +1213,7 @@
             jumpTo = result.id;                           // bài mới: cuộn tới bài đó
           }
           writeDraft(null);
-          say(editingId ? 'Saved. Live on the site in about a minute.'
-                        : 'Published. Live on the site in about a minute.');
+          say(editingId ? 'Saved.' : 'Published.');
           setBusy(false);
           leave({ list, jumpTo });
         } catch (err) {
@@ -1228,7 +1233,7 @@
         try {
           const list = await NoteStore.remove(editingId);
           writeDraft(null);
-          say('Deleted. Gone from the site in about a minute.');
+          say('Deleted.');
           setBusy(false);
           leave({ list });
         } catch (err) {
@@ -1278,7 +1283,7 @@
           .then(() => {
             html.classList.remove('moving');
             setMode('reading');
-            if (tools && !NoteStore.isOwner()) setOwner(false);   // token hỏng lúc đang viết
+            if (tools && !NoteStore.isOwner()) setOwner(false);   // bị đăng xuất lúc đang viết
           });
       }
 
@@ -1313,12 +1318,11 @@
       });
 
       // ================= Đăng nhập (…/?owner) =================
+      // Bấm "Log in with GitHub": trang chuyển sang GitHub để Khoa đồng ý, rồi quay về đây.
       function loginError(err) {
         switch (err && err.kind) {
-          case 'auth': return "That token isn't valid (or has expired).";
-          case 'forbidden': return "This token can't write to MyLegacy (it needs “Contents: Read and write”).";
-          case 'network': return "Couldn't reach GitHub. Check your connection.";
-          default: return `GitHub said ${err && err.message}.`;
+          case 'network': return "Couldn't reach the server. Check your connection.";
+          default: return `Couldn't start the login (${err && err.message}).`;
         }
       }
       function note(text, isError = false) {
@@ -1327,16 +1331,15 @@
       }
       function openLogin() {
         const on = NoteStore.isOwner();
-        loginQuestion.textContent = on ? 'You are logged in on this device.' : 'Paste your GitHub token';
-        tokenInput.hidden = loginBtn.hidden = on;
+        loginQuestion.textContent = on ? 'You are logged in on this device.' : 'Log in to write.';
+        loginBtn.hidden = on;
         logoutBtn.hidden = !on;
         note('');
         loginBox.showModal();
-        if (!on) tokenInput.focus();
+        (on ? logoutBtn : loginBtn).focus();
       }
       // Đóng hộp thì bỏ "?owner" khỏi địa chỉ, để tải lại trang không hiện hộp lần nữa
       loginBox.addEventListener('close', () => {
-        tokenInput.value = '';
         history.replaceState(null, '', location.pathname + location.hash);
       });
       closeLoginBtn.addEventListener('click', () => loginBox.close());
@@ -1345,34 +1348,36 @@
         e.preventDefault();
         if (NoteStore.isOwner() || loginBtn.disabled) return;
         loginBtn.disabled = true;
-        note('Checking…');
+        note('Opening GitHub…');
         try {
-          await NoteStore.login(tokenInput.value);
-          loginBox.close();
-          setOwner(true);
-          NotePosts.load();                       // tải lại bài qua API (bản mới nhất)
-          say('Logged in. Create and Edit are ready.');
+          await NoteStore.login();                // trang sẽ chuyển sang GitHub
         } catch (err) {
           note(loginError(err), true);
-        } finally {
           loginBtn.disabled = false;
         }
       });
-      logoutBtn.addEventListener('click', () => {
-        NoteStore.logout();
+      logoutBtn.addEventListener('click', async () => {
+        await NoteStore.logout();
         loginBox.close();
         if (mode === 'reading') setOwner(false);
+        NotePosts.load();                         // bỏ các bài riêng tư khỏi trang
         say('Logged out on this device.');
       });
 
       // ================= Lúc mở trang =================
+      // Hiện công cụ ngay theo lần nhớ trước, rồi đợi server xác nhận (NoteStore.ready).
       setOwner(NoteStore.isOwner());
-      // Token hỏng / hết hạn (phát hiện khi tải bài): bỏ công cụ, báo cho Khoa
-      NotePosts.ready.then(() => {
-        if (tools && !NoteStore.isOwner() && mode === 'reading') {
-          setOwner(false);
-          say('Logged out: your token is no longer valid. Log in again at ?owner.', 'error');
+      NoteStore.ready.then(state => {
+        if (state.notOwner) {
+          say("That GitHub account isn't the owner of this page.", 'error');
+          return;
         }
+        if (state.changed) {
+          if (mode === 'reading') setOwner(state.owner);
+          NotePosts.load();                       // tải lại: thêm / bỏ bài riêng tư
+          if (!state.owner) say('Logged out. Log in again at ?owner.', 'error');
+        }
+        if (state.justLoggedIn && state.owner) say('Logged in. Create and Edit are ready.');
       });
       if (new URLSearchParams(location.search).has('owner')) openLogin();
     })();
