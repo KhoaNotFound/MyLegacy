@@ -14,6 +14,23 @@
   <link rel="preconnect" href="https://ramtdtuyveiqpiftttcz.supabase.co" crossorigin>
 
   <script>
+    /*
+     * MÀU VÀ ĐỘ DÀY CỦA CÁC NÉT, dùng chung cho cả trang: nền nét vẽ, sợi màu ở màn mở đầu,
+     * và khung của mỗi bài viết. Đổi ở đây là đổi tất cả.
+     */
+    const LINE_PALETTE = [
+      '#b00000', // đỏ sẫm
+      '#00b860', // xanh lá
+      '#10c0e0', // xanh lơ
+      '#7f4fff', // tím
+      '#ff8a00', // cam
+      '#ff2d8a', // hồng
+      '#f5c400', // vàng
+      '#2b5cff', // xanh dương
+    ];
+    const LINE_PX = 3;           // độ dày nét (px)
+    document.documentElement.style.setProperty('--line-width', LINE_PX + 'px');
+
     // "js": máy có chạy JavaScript (để vẽ được tựa đề bằng nét).
     document.documentElement.classList.add('js');
     // Bật màn mở đầu ngay từ đầu, trước khi trang kịp hiện ra.
@@ -181,7 +198,21 @@
       font-size: 1.125rem;
     }
 
-    .post + .post { margin-top: 5rem; }
+    /*
+     * KHUNG BÀI VIẾT: viền dày bằng các nét ở nền (--line-width), bo góc, màu là 1 trong
+     * 8 màu nét. Màu của mỗi bài cố định, tính từ mã bài (xem frameColor trong script
+     * "BÀI VIẾT"): không ai chọn, trông như ngẫu nhiên, nhưng tải lại hay sửa bài không đổi.
+     * Trên máy tính khung nới ra ngoài cột chữ (lề âm), nên dòng chữ vẫn dài 65 ký tự.
+     */
+    .post {
+      --frame-pad: 1.75rem;
+      margin: 0 calc(-1 * (var(--frame-pad) + var(--line-width, 3px)));
+      padding: var(--frame-pad);
+      border: var(--line-width, 3px) solid var(--frame, #c8c8c8);
+      border-radius: 12px;
+    }
+    .post > :last-child { margin-bottom: 0; }   /* khoảng đệm dưới đều như trên */
+    .post + .post { margin-top: 2.5rem; }
 
     .post-title {
       margin: 0;
@@ -528,6 +559,8 @@
         padding-right: 1.25rem;
         font-size: 1.0625rem;
       }
+      /* Điện thoại: tờ giấy hẹp, khung nằm gọn trong lề, chữ nhường chỗ cho khung */
+      .post { --frame-pad: 1rem; margin-left: -0.5rem; margin-right: -0.5rem; }
     }
     @media (max-width: 380px) {       /* điện thoại hẹp (360px…): sát thêm chút nữa */
       .tools { gap: 0.1rem; margin-right: -0.25rem; }
@@ -925,9 +958,24 @@
         return img;
       }
 
+      /*
+       * Màu khung của một bài: "trộn" mã bài (ví dụ "2026-12-22-mywl") thành một số
+       * (hàm băm FNV-1a), rồi lấy số dư khi chia cho 8 để chọn 1 trong 8 màu nét.
+       * Cùng mã bài thì luôn ra cùng màu; mã bài có 4 ký tự ngẫu nhiên nên màu trông ngẫu nhiên.
+       */
+      function frameColor(id) {
+        let h = 0x811c9dc5;
+        for (const ch of String(id)) {
+          h ^= ch.codePointAt(0);
+          h = Math.imul(h, 0x01000193) >>> 0;
+        }
+        return LINE_PALETTE[h % LINE_PALETTE.length];
+      }
+
       function renderPost(post) {
         const article = el('article', 'post');
         article.id = post.id;
+        article.style.setProperty('--frame', frameColor(post.id));
         const title = el('h2', 'post-title');
         const link = el('a', 'post-link', post.title);
         link.href = `#${post.id}`;
@@ -1521,18 +1569,9 @@
      */
 
     // ---- Các thông số có thể chỉnh ----
-    const COLORS = [
-      '#b00000', // đỏ sẫm
-      '#00b860', // xanh lá
-      '#10c0e0', // xanh lơ
-      '#7f4fff', // tím
-      '#ff8a00', // cam
-      '#ff2d8a', // hồng
-      '#f5c400', // vàng
-      '#2b5cff', // xanh dương
-    ];
+    const COLORS = LINE_PALETTE; // 8 màu nét: đặt ở script đầu trang, dùng chung với khung bài viết
     const POINTS_PER_LINE = 9;   // nhiều điểm = nét dài, nhiều vòng hơn
-    const LINE_WIDTH = 3;        // độ dày nét (px), cố định suốt chiều dài nét
+    const LINE_WIDTH = LINE_PX;  // độ dày nét (px), cố định suốt chiều dài nét; cũng là độ dày khung bài
     const SPEED = 0.0012;        // tốc độ, tính theo kích thước màn hình
     const TURN = 0.006;          // mức "bẻ lái" ngẫu nhiên (càng lớn càng loạn)
     const SEGMENT_MAX = 0.3;     // khoảng cách tối đa giữa 2 điểm liền kề (theo cạnh ngắn màn hình)
