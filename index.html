@@ -210,6 +210,23 @@
     }
 
     /*
+     * ẢNH CUỐI BÀI (mỗi bài tối đa 1 ảnh): rộng tối đa bằng cột chữ, bo góc nhẹ,
+     * bóng nhẹ để nổi lên khỏi tờ giấy. Chỉ để xem: không có link, không kéo ra được.
+     * Thẻ <img> có sẵn width / height của ảnh, nên trang chừa đúng chỗ trước khi ảnh tải xong.
+     */
+    .post-image {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 2rem 0 0;
+      border-radius: 6px;
+      background: #f4f4f4;            /* màu tạm trong lúc ảnh đang tải */
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 6px 18px rgba(0, 0, 0, 0.10);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    /*
      * MÀN MỞ ĐẦU: khi thẻ <html> có class "intro" (do đoạn script trong <head> bật),
      * chỉ có tựa đề hiện trên nền trắng; nền nét vẽ, bóng tờ giấy và bài viết đang ẩn,
      * trang không cuộn được. Màn mở đầu xong thì class "intro" được gỡ: những thứ đó
@@ -294,11 +311,13 @@
         transition: transform 0.2s ease-out, font-weight 0.2s ease-out, opacity 0.2s;
       }
     }
-    .tool:disabled { opacity: 0.45; cursor: default; }   /* đang gửi lên GitHub */
+    .tool:disabled { opacity: 0.45; cursor: default; }   /* đang gửi lên Supabase */
     .tool:focus { outline: none; }
     .tool:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
-    .publish-btn { display: none; }                      /* Publish / Save: chỉ khi đang viết */
-    html.writing .publish-btn { display: inline-block; }
+    .publish-btn,                                        /* Image, Publish / Save: chỉ khi đang viết */
+    .image-btn { display: none; }
+    html.writing .publish-btn,
+    html.writing .image-btn { display: inline-block; }
 
     /* Chữ "Edit" cạnh ngày của mỗi bài (chỉ Khoa thấy): xanh lá, mảnh */
     .edit-btn {
@@ -373,6 +392,25 @@
     }
     .editor-title::placeholder,
     .editor::placeholder { color: #c8c8c8; }
+
+    /* Ảnh xem trước lúc viết: trông như lúc đăng, kèm chữ Remove ngay dưới */
+    .writer-image { flex: none; }
+    .writer-image[hidden] { display: none; }
+    .writer-image .post-image { margin-top: 1.5rem; }
+    html.has-image .editor { flex: none; }   /* có ảnh: ô chữ cao theo chữ, ảnh nằm ngay sau chữ */
+    .remove-image-btn {
+      display: block;
+      margin-top: 0.6rem;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-family: var(--font);
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--red);
+      cursor: pointer;
+    }
+    .remove-image-btn:disabled { opacity: 0.45; cursor: default; }
 
     /* Nút Delete ở cuối trang viết (chỉ khi đang sửa một bài đã đăng) */
     .delete-btn {
@@ -480,6 +518,9 @@
         min-height: 92vh;
       }
       .masthead { padding: 1rem 1.25rem; }
+      /* Điện thoại: 3 nút (Image · Publish · exit) xếp sát hơn, chữ nhỏ hơn chút, để không đè tựa đề */
+      .tools { gap: 0.3rem; margin-right: -0.35rem; }
+      .tool { padding: 0.25rem 0.35rem; font-size: 1rem; }
       .writer { padding-left: 1.25rem; padding-right: 1.25rem; font-size: 1.0625rem; }
       .posts {
         --visible: 92vh;
@@ -487,6 +528,10 @@
         padding-right: 1.25rem;
         font-size: 1.0625rem;
       }
+    }
+    @media (max-width: 380px) {       /* điện thoại hẹp (360px…): sát thêm chút nữa */
+      .tools { gap: 0.1rem; margin-right: -0.25rem; }
+      .tool { padding: 0.25rem 0.25rem; font-size: 0.92rem; }
     }
   </style>
 </head>
@@ -514,6 +559,11 @@
     <section class="writer" aria-label="Viết bài">
       <textarea class="editor-title" rows="1" placeholder="Title" aria-label="Tựa bài"></textarea>
       <textarea class="editor" aria-label="Nội dung bài viết"></textarea>
+      <!-- Ảnh cuối bài (xem trước): chỉ hiện khi bài có ảnh -->
+      <div class="writer-image" hidden>
+        <img class="post-image" alt="">
+        <button type="button" class="remove-image-btn">Remove</button>
+      </div>
     </section>
   </main>
 
@@ -862,6 +912,19 @@
         });
       }
 
+      // Ảnh cuối bài: chỉ tải khi người đọc cuộn tới gần (loading="lazy")
+      function image({ url, w, h }) {
+        const img = el('img', 'post-image');
+        img.src = url;
+        img.width = w;
+        img.height = h;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.draggable = false;
+        return img;
+      }
+
       function renderPost(post) {
         const article = el('article', 'post');
         article.id = post.id;
@@ -880,6 +943,7 @@
           meta.append(edit);
         }
         article.append(title, meta, ...paragraphs(post.body));
+        if (post.image && post.image.url) article.append(image(post.image));
         return article;
       }
 
@@ -931,6 +995,9 @@
      *      theo số dòng, nên chỉ cuộn được khi chữ dài quá phần nhìn thấy.
      * Bấm "Publish" / "Save": gửi lên Supabase (store.js); xong thì thoát và hiện bài.
      *   Lỗi thì chữ vẫn ở trong ô và đã được giữ làm bản nháp.
+     * Bấm "Image" (cạnh Publish): chọn 1 ảnh trong máy; ảnh được thu nhỏ rồi hiện ở cuối bài
+     *   đang viết, kèm chữ "Remove". Chọn ảnh khác = thay ảnh cũ. Ảnh chỉ được tải lên khi bấm
+     *   Publish / Save, và KHÔNG được giữ trong bản nháp (bản nháp chỉ giữ chữ).
      * Bấm "Delete" (cuối trang viết, chỉ khi sửa bài đã đăng): hỏi lại rồi mới xoá.
      * Bấm "exit" (hoặc Esc): nếu chữ khác bản đã lưu thì hỏi "Save draft?" (Save / Discard;
      *   Esc hoặc bấm ra ngoài hộp = ở lại viết tiếp); rồi bài viết trượt từ dưới lên, trang
@@ -956,6 +1023,9 @@
       const writer = document.querySelector('.writer');
       const titleEl = document.querySelector('.editor-title');
       const editor = document.querySelector('.editor');
+      const writerImage = document.querySelector('.writer-image');
+      const previewImg = writerImage.querySelector('.post-image');
+      const removeImageBtn = writerImage.querySelector('.remove-image-btn');
       const askBox = document.querySelector('.ask-box');
       const askQuestion = askBox.querySelector('#ask-question');
       const askActions = askBox.querySelector('.box-actions');
@@ -975,9 +1045,12 @@
       let original = { title: '', body: '' };   // nội dung lúc mở (bài đã đăng, hoặc trống)
       let baseline = original;     // bản đã lưu gần nhất (bản nháp, hoặc bản gốc)
       let busy = false;            // đang gửi lên Supabase
+      let originalImage = null;    // ảnh của bài lúc mở (null: không có ảnh)
+      let image = null;            // ảnh hiện tại: ảnh cũ của bài, ảnh mới chọn, hoặc null
 
       // ================= Công cụ: chỉ tạo ra khi là Khoa =================
-      let tools = null, createBtn = null, publishBtn = null, deleteBtn = null;
+      let tools = null, createBtn = null, publishBtn = null, imageBtn = null, deleteBtn = null;
+      let fileInput = null;        // hộp chọn ảnh của trình duyệt (ẩn, nút Image mở nó ra)
 
       function makeButton(cls, text) {
         const b = document.createElement('button');
@@ -991,20 +1064,27 @@
         if (on && !tools) {
           tools = document.createElement('div');
           tools.className = 'tools';
+          imageBtn = makeButton('tool image-btn', 'Image');
           publishBtn = makeButton('tool publish-btn', 'Publish');
           createBtn = makeButton('tool mode-btn', 'Create');
-          tools.append(publishBtn, createBtn);
+          fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = 'image/*';
+          fileInput.hidden = true;
+          tools.append(imageBtn, publishBtn, createBtn, fileInput);
           masthead.append(tools);
           deleteBtn = makeButton('delete-btn', 'Delete');
           deleteBtn.hidden = true;
           writer.append(deleteBtn);
           createBtn.addEventListener('click', () => (mode === 'reading' ? enter(null) : requestExit()));
           publishBtn.addEventListener('click', send);
+          imageBtn.addEventListener('click', () => { if (mode === 'writing' && !busy) fileInput.click(); });
+          fileInput.addEventListener('change', pickImage);
           deleteBtn.addEventListener('click', removePost);
         } else if (!on && tools) {
           tools.remove();
           deleteBtn.remove();
-          tools = createBtn = publishBtn = deleteBtn = null;
+          tools = createBtn = publishBtn = imageBtn = deleteBtn = fileInput = null;
         }
         html.classList.toggle('owner', on);
         NotePosts.render(NotePosts.all());      // vẽ lại để thêm / bỏ chữ Edit
@@ -1043,6 +1123,8 @@
           case 'auth': return "You're logged out. Log in again at ?owner." + kept;
           case 'forbidden': return "This account can't write posts." + kept;
           case 'missing': return 'This post no longer exists (deleted on another device?).' + kept;
+          case 'image-type': return "This image can't be read. Try a JPG, PNG, WebP or GIF." + kept;
+          case 'image-big': return 'This image is too large (GIFs can be up to 2 MB).' + kept;
           default: return `The server refused (${err && err.message}).` + kept;
         }
       }
@@ -1073,7 +1155,7 @@
       const same = (a, b) => a.title === b.title && a.body === b.body;
       // Chữ trong hai ô (bỏ khoảng trắng thừa ở hai đầu)
       const current = () => ({ title: titleEl.value.trim(), body: editor.value.trim() });
-      const unsaved = () => !same(current(), baseline);
+      const unsaved = () => !same(current(), baseline) || image !== originalImage;
 
       // (trình duyệt có thể chặn localStorage, ví dụ chế độ ẩn danh: khi đó bỏ qua)
       function readDraft() {
@@ -1145,9 +1227,53 @@
 
       function setBusy(on) {
         busy = on;
-        for (const b of [publishBtn, createBtn, deleteBtn]) if (b) b.disabled = on;
+        for (const b of [publishBtn, createBtn, imageBtn, deleteBtn, removeImageBtn]) if (b) b.disabled = on;
         titleEl.readOnly = editor.readOnly = on;
       }
+
+      // ================= Ảnh cuối bài =================
+      // next: ảnh cũ của bài ({ name, w, h, url }), ảnh mới từ NoteStore.prepareImage
+      // ({ blob, w, h, preview }), hoặc null (không ảnh)
+      function setImage(next) {
+        if (image && image.preview && image !== next) URL.revokeObjectURL(image.preview);   // bỏ link tạm
+        image = next;
+        const src = next ? next.preview || next.url : '';
+        writerImage.hidden = !next;
+        html.classList.toggle('has-image', Boolean(next));
+        if (src) {
+          previewImg.width = next.w;
+          previewImg.height = next.h;
+          previewImg.src = src;
+        } else {
+          previewImg.removeAttribute('src');
+        }
+        if (mode === 'writing') fit();
+      }
+
+      async function pickImage() {
+        const file = fileInput.files[0];
+        fileInput.value = '';                           // chọn lại đúng ảnh đó vẫn chạy
+        if (!file || mode !== 'writing' || busy) return;
+        setBusy(true);
+        say('Preparing image…', 'wait');
+        try {
+          const prepared = await NoteStore.prepareImage(file);
+          setBusy(false);
+          if (mode !== 'writing') { URL.revokeObjectURL(prepared.preview); return; }   // đã thoát
+          setImage(prepared);
+          say('Image added. It goes up when you publish.');
+          writerImage.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' });
+        } catch (err) {
+          setBusy(false);
+          say(explain(err, false), 'error');
+        }
+      }
+
+      removeImageBtn.addEventListener('click', () => {
+        if (mode !== 'writing' || busy) return;
+        setImage(null);
+        editor.focus({ preventScroll: true });
+      });
 
       // ================= Vào chế độ viết =================
       // id = null: bài mới (Create); id của một bài: sửa bài đó (Edit)
@@ -1157,6 +1283,8 @@
         if (id && !post) return;
         editingId = post ? post.id : null;
         original = post ? { title: post.title, body: post.body } : { title: '', body: '' };
+        originalImage = post ? post.image || null : null;
+        setImage(originalImage);
         const draft = readDraft();
         baseline = draft || original;
         titleEl.value = baseline.title;
@@ -1206,9 +1334,9 @@
         try {
           let list, jumpTo = null;
           if (editingId) {
-            list = await NoteStore.update(editingId, content);
+            list = await NoteStore.update(editingId, { ...content, image });
           } else {
-            const result = await NoteStore.publish(content);
+            const result = await NoteStore.publish({ ...content, image });
             list = result.posts;
             jumpTo = result.id;                           // bài mới: cuộn tới bài đó
           }
@@ -1273,6 +1401,7 @@
             });
             fade.cancel();
             titleEl.value = editor.value = '';
+            setImage(null);
             titleEl.style.height = editor.style.height = '';
             window.dispatchEvent(new Event('modechange'));   // tựa đề tính lại theo vị trí cuộn
             const slide = posts.animate(
