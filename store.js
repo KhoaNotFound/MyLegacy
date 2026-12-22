@@ -1,7 +1,7 @@
 /*
  * KHO BÀI VIẾT (store.js)
  *
- * Mọi bài viết nằm trong MỘT file của repo: prototype/content/posts.json
+ * Mọi bài viết nằm trong MỘT file của repo: content/posts.json
  *
  *  - Khách xem trang: tải file đó từ GitHub Pages (file tĩnh, ai cũng tải được).
  *  - Khoa (đã đăng nhập bằng token): đọc và ghi file đó qua GitHub API.
@@ -21,7 +21,7 @@ const NoteStore = (() => {
   const OWNER = 'KhoaNotFound';
   const REPO = 'MyLegacy';
   const BRANCH = 'main';
-  const PATH = 'prototype/content/posts.json';   // đường dẫn trong repo
+  const PATH = 'content/posts.json';             // đường dẫn trong repo
   const STATIC_URL = 'content/posts.json';       // cùng file đó trên GitHub Pages
   const TOKEN_KEY = 'notefound:token';
   // Tên ghi trên commit: dùng địa chỉ noreply của GitHub để không lộ email thật
