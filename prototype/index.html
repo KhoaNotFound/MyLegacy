@@ -16,7 +16,9 @@
     document.documentElement.classList.add('js');
     // Bật màn mở đầu ngay từ đầu, trước khi trang kịp hiện ra.
     // Ai đã tắt hiệu ứng chuyển động trong máy thì bỏ qua màn mở đầu.
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // Mở link tới một bài (…/#id) hoặc trang đăng nhập (…/?owner) thì vào thẳng, không chiếu màn mở đầu.
+    const direct = location.hash.length > 1 || new URLSearchParams(location.search).has('owner');
+    if (!direct && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       document.documentElement.classList.add('intro');
       // Tải lại trang thì luôn bắt đầu từ đầu trang, để màn mở đầu khớp với tựa đề lớn
       if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -184,12 +186,18 @@
       line-height: 1.3;
     }
 
-    .post-date {
-      display: block;
+    .post { scroll-margin-top: 5rem; }   /* mở link tới bài: bài không bị đầu trang che */
+    .post-link { color: inherit; text-decoration: none; }   /* tựa bài là link tới chính bài đó */
+
+    .post-meta {                      /* hàng dưới tựa bài: ngày viết (+ chữ Edit, chỉ Khoa thấy) */
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
       margin: 0.35rem 0 1.5rem;
       font-size: 0.9rem;
-      font-weight: 300;
     }
+    .post-date { font-weight: 300; }
+    .posts-note { font-weight: 300; font-style: italic; }   /* "Couldn't load posts" */
 
     .post p {
       margin: 0 0 1.1em;
@@ -236,17 +244,34 @@
     }
 
     /*
-     * NÚT CREATE / EXIT: góc phải đầu trang, cùng hàng với tựa đề.
+     * CÔNG CỤ CỦA KHOA (Create / Publish / Save / exit): góc phải đầu trang, cùng hàng
+     * với tựa đề. Chỉ được tạo ra khi Khoa đã đăng nhập; khách không có các nút này.
      * Chỉ hiện khi tựa đề đã thu nhỏ xong (script tựa đề gắn class "title-compact"
      * lên thẻ <html>): hiện dần 0,4s; tựa đề bắt đầu to ra lại thì mờ đi nhanh (0,2s).
      * Di chuột vào: nở ra giống tựa đề lúc mở trang (to 1,05 lần, đậm lên) trong 0,2s,
      * rời chuột thì xẹp về trong 0,35s. Quicksand là font "variable" nên độ đậm đổi mượt.
      */
-    :root { --green: #00b860; }       /* xanh lá, cùng màu nét xanh lá ở nền */
-    .mode-btn {
-      /* Lề âm bù phần đệm: chữ thẳng mép phải với nội dung, và nút không làm
+    :root {
+      --green: #00b860;               /* xanh lá, cùng màu nét xanh lá ở nền */
+      --red: #b00000;                 /* đỏ sẫm, cùng màu nét đỏ ở nền: chỉ dùng cho Delete */
+    }
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      /* Lề âm bù phần đệm của nút: chữ thẳng mép phải với nội dung, và nút không làm
          dải đầu trang dày thêm (nút cao hơn tựa đề nhỏ một chút) */
       margin: -0.5rem -0.5rem -0.5rem 0;
+      opacity: 0;
+      visibility: hidden;             /* ẩn hẳn: không bấm nhầm được khi chưa hiện */
+      transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+    }
+    html.title-compact .tools {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.4s ease, visibility 0s;
+    }
+    .tool {
       padding: 0.25rem 0.5rem;
       line-height: 1;
       border: 0;
@@ -256,31 +281,37 @@
       font-weight: 500;
       color: var(--green);
       cursor: pointer;
-      opacity: 0;
-      visibility: hidden;             /* ẩn hẳn: không bấm nhầm được khi chưa hiện */
-      transition: opacity 0.2s ease, visibility 0s linear 0.2s,
-                  transform 0.35s ease-in-out, font-weight 0.35s ease-in-out;
+      transition: transform 0.35s ease-in-out, font-weight 0.35s ease-in-out, opacity 0.2s;
     }
-    html.title-compact .mode-btn {
-      opacity: 1;
-      visibility: visible;
-      transition: opacity 0.4s ease, visibility 0s,
-                  transform 0.35s ease-in-out, font-weight 0.35s ease-in-out;
-    }
-    @media (hover: hover) {           /* chỉ máy có chuột; điện thoại chạm là vào luôn */
-      html.title-compact .mode-btn:hover {
+    @media (hover: hover) {           /* chỉ máy có chuột; điện thoại chạm là bấm luôn */
+      .tool:hover:not(:disabled) {
         transform: scale(1.05);
         font-weight: 650;
-        transition: opacity 0.4s ease, visibility 0s,
-                    transform 0.2s ease-out, font-weight 0.2s ease-out;
+        transition: transform 0.2s ease-out, font-weight 0.2s ease-out, opacity 0.2s;
       }
     }
-    .mode-btn:focus { outline: none; }
-    .mode-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+    .tool:disabled { opacity: 0.45; cursor: default; }   /* đang gửi lên GitHub */
+    .tool:focus { outline: none; }
+    .tool:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+    .publish-btn { display: none; }                      /* Publish / Save: chỉ khi đang viết */
+    html.writing .publish-btn { display: inline-block; }
+
+    /* Chữ "Edit" cạnh ngày của mỗi bài (chỉ Khoa thấy): xanh lá, mảnh */
+    .edit-btn {
+      padding: 0;
+      border: 0;
+      background: none;
+      font-family: var(--font);
+      font-size: inherit;
+      font-weight: 300;
+      color: var(--green);
+      cursor: pointer;
+    }
+    @media (hover: hover) { .edit-btn:hover { font-weight: 500; } }
 
     /*
      * CHẾ ĐỘ VIẾT (class trên thẻ <html>, do script "CHẾ ĐỘ VIẾT" bật / tắt):
-     *  - "editing": từ lúc bấm create tới lúc thoát xong;
+     *  - "editing": từ lúc bấm Create / Edit tới lúc thoát xong;
      *  - "writing": bài viết đã trượt khuất, vùng soạn thảo hiện ra;
      *  - "moving":  đang trượt bài viết ra / vào; tờ giấy cắt phần bài thò ra ngoài mép.
      *    Dùng overflow: clip chứ không dùng hidden: hidden biến tờ giấy thành vùng cuộn
@@ -308,8 +339,9 @@
     html.editing .writer { display: flex; }
     html.writing .writer { opacity: 1; }
 
+    /* Ô tựa bài và ô nội dung: trông như tựa bài và đoạn văn lúc đọc */
+    .editor-title,
     .editor {
-      flex: 1 0 auto;                 /* ít chữ: cao lấp kín tờ giấy; nhiều chữ: cao theo số dòng */
       display: block;
       width: 100%;
       margin: 0;
@@ -320,14 +352,64 @@
       overflow: hidden;               /* không cuộn bên trong ô: cả trang cuộn khi chữ dài */
       background: transparent;
       font-family: var(--font);
+      color: var(--ink);
+    }
+    .editor-title {
+      flex: none;
+      margin-bottom: 1.5rem;
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .editor {
+      flex: 1 0 auto;                 /* ít chữ: cao lấp kín tờ giấy; nhiều chữ: cao theo số dòng */
       font-size: inherit;
       font-weight: 500;
       line-height: 1.75;
-      color: var(--ink);
     }
+    .editor-title::placeholder,
+    .editor::placeholder { color: #c8c8c8; }
 
-    /* HỘP HỎI LƯU NHÁP: một tờ giấy nhỏ có bóng, giống tờ giấy chính */
-    .draft-box {
+    /* Nút Delete ở cuối trang viết (chỉ khi đang sửa một bài đã đăng) */
+    .delete-btn {
+      align-self: flex-start;
+      margin-top: 2rem;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-family: var(--font);
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--red);
+      cursor: pointer;
+    }
+    .delete-btn:disabled { opacity: 0.45; cursor: default; }
+
+    /* DÒNG TRẠNG THÁI: "Publishing…", "Published…", hoặc báo lỗi; nổi ở đáy màn hình */
+    .status {
+      position: fixed;
+      left: 50%;
+      bottom: 1.5rem;
+      z-index: 3;
+      max-width: min(90vw, 34rem);
+      padding: 0.6rem 1.1rem;
+      border-radius: 6px;
+      background: #fff;
+      box-shadow: 0 0 24px 2px rgba(0, 0, 0, 0.18);
+      font-size: 0.95rem;
+      font-weight: 500;
+      text-align: center;
+      opacity: 0;
+      transform: translate(-50%, 0.5rem);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      pointer-events: none;
+    }
+    .status.show { opacity: 1; transform: translate(-50%, 0); }
+    .status.error { color: var(--red); }
+
+    /* HỘP HỎI (lưu nháp, xoá bài) và HỘP ĐĂNG NHẬP: tờ giấy nhỏ có bóng, giống tờ giấy chính */
+    .ask-box,
+    .login-box {
       padding: 0;
       border: 0;
       border-radius: 6px;
@@ -336,19 +418,22 @@
       font-family: var(--font);
       color: var(--ink);
     }
-    .draft-box::backdrop { background: rgba(255, 255, 255, 0.55); }
-    .draft-box form { padding: 1.5rem 2rem 1.25rem; }
-    .draft-box p {
+    .ask-box::backdrop,
+    .login-box::backdrop { background: rgba(255, 255, 255, 0.55); }
+    .ask-box form,
+    .login-box form { padding: 1.5rem 2rem 1.25rem; }
+    .ask-box p,
+    .login-box p {
       margin: 0 0 1.25rem;
       font-size: 1.125rem;
       font-weight: 600;
     }
-    .draft-actions {
+    .box-actions {
       display: flex;
       justify-content: flex-end;
       gap: 1rem;
     }
-    .draft-actions button {
+    .box-actions button {
       padding: 0.25rem 0.5rem;
       border: 0;
       background: none;
@@ -358,7 +443,30 @@
       color: var(--ink);
       cursor: pointer;
     }
-    .draft-actions button[value="save"] { color: var(--green); }
+    .box-actions button.main { color: var(--green); }
+    .box-actions button.danger { color: var(--red); }
+    .box-actions button:disabled { opacity: 0.45; cursor: default; }
+    .login-box { width: min(90vw, 26rem); box-sizing: border-box; }
+    .login-box input {
+      box-sizing: border-box;
+      width: 100%;
+      margin: 0 0 0.5rem;
+      padding: 0.5rem 0.25rem;
+      border: 0;
+      border-bottom: 1px solid #ccc;
+      outline: none;
+      font-family: var(--font);
+      font-size: 1rem;
+      background: transparent;
+    }
+    .login-box input:focus { border-bottom-color: var(--green); }
+    .login-note {
+      min-height: 1.4em;
+      margin: 0 0 0.75rem;
+      font-size: 0.85rem;
+      font-weight: 300;
+    }
+    .login-note.error { color: var(--red); font-weight: 500; }
 
     /* Điện thoại: tờ giấy rộng hơn, sát lên trên hơn */
     @media (max-width: 700px) {
@@ -388,74 +496,51 @@
         <!-- Bản vẽ của chữ "Note Found": script "TỰA ĐỀ VIẾT TAY" ở cuối trang vẽ nét vào đây -->
         <svg class="title-svg" viewBox="-8 22 590 86" aria-hidden="true"></svg>
       </h1>
-      <!-- Nút viết bài: lúc đọc ghi "create", lúc viết ghi "exit" (script "CHẾ ĐỘ VIẾT" đổi chữ) -->
-      <button class="mode-btn" type="button">create</button>
+      <!-- Công cụ của Khoa (Create / Publish / exit) được script "CHẾ ĐỘ VIẾT" tạo ra ở đây,
+           chỉ khi Khoa đã đăng nhập. Khách không có các nút này. -->
     </header>
 
     <!--
-      BÀI VIẾT GIẢ (lorem ipsum) chỉ để thử trải nghiệm đọc và cuộn.
-      Cách viết bài thật (Markdown, trang soạn thảo, …) chưa chốt; khi chốt,
-      các bài này sẽ bị thay bằng bài thật.
+      BÀI VIẾT: script "BÀI VIẾT" ở cuối trang tải các bài từ content/posts.json
+      rồi vẽ vào đây, bài mới nhất ở trên.
     -->
-    <div class="posts">
-      <article class="post">
-        <h2 class="post-title">Lorem ipsum dolor sit amet</h2>
-        <time class="post-date" datetime="2026-12-18">18.12.2026</time>
-        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
-        <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
-        <p>Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.</p>
-      </article>
-
-      <article class="post">
-        <h2 class="post-title">Nemo enim ipsam voluptatem</h2>
-        <time class="post-date" datetime="2026-12-11">11.12.2026</time>
-        <p>Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt.</p>
-        <p>Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur, adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem.</p>
-      </article>
-
-      <article class="post">
-        <h2 class="post-title">Ut enim ad minima veniam</h2>
-        <time class="post-date" datetime="2026-11-30">30.11.2026</time>
-        <p>Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam, nisi ut aliquid ex ea commodi consequatur.</p>
-        <p>Quis autem vel eum iure reprehenderit qui in ea voluptate velit esse quam nihil molestiae consequatur, vel illum qui dolorem eum fugiat quo voluptas nulla pariatur.</p>
-        <p>At vero eos et accusamus et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non provident.</p>
-        <p>Similique sunt in culpa qui officia deserunt mollitia animi, id est laborum et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio.</p>
-      </article>
-
-      <article class="post">
-        <h2 class="post-title">Temporibus autem</h2>
-        <time class="post-date" datetime="2026-11-14">14.11.2026</time>
-        <p>Temporibus autem quibusdam et aut officiis debitis aut rerum necessitatibus saepe eveniet ut et voluptates repudiandae sint et molestiae non recusandae.</p>
-      </article>
-
-      <article class="post">
-        <h2 class="post-title">Nam libero tempore, cum soluta nobis</h2>
-        <time class="post-date" datetime="2026-10-27">27.10.2026</time>
-        <p>Nam libero tempore, cum soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime placeat facere possimus, omnis voluptas assumenda est, omnis dolor repellendus.</p>
-        <p>Itaque earum rerum hic tenetur a sapiente delectus, ut aut reiciendis voluptatibus maiores alias consequatur aut perferendis doloribus asperiores repellat.</p>
-        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.</p>
-      </article>
-    </div>
+    <div class="posts"></div>
 
     <!-- Vùng soạn thảo: chỉ hiện ở chế độ viết -->
-    <section class="writer" aria-label="Viết bài mới">
+    <section class="writer" aria-label="Viết bài">
+      <textarea class="editor-title" rows="1" placeholder="Title" aria-label="Tựa bài"></textarea>
       <textarea class="editor" aria-label="Nội dung bài viết"></textarea>
     </section>
   </main>
 
-  <!-- Hộp hỏi lưu nháp khi thoát mà còn chữ chưa lưu.
+  <!-- Hộp hỏi (lưu nháp? xoá bài?): script điền câu hỏi và các nút.
        method="dialog": bấm nút nào thì hộp đóng lại và ghi nhớ giá trị (value) của nút đó. -->
-  <dialog class="draft-box" aria-labelledby="draft-question">
+  <dialog class="ask-box" aria-labelledby="ask-question">
     <form method="dialog">
-      <p id="draft-question">Save draft?</p>
-      <div class="draft-actions">
-        <button value="discard">Discard</button>
-        <button value="save" autofocus>Save</button>
+      <p id="ask-question"></p>
+      <div class="box-actions"></div>
+    </form>
+  </dialog>
+
+  <!-- Hộp đăng nhập của Khoa: chỉ mở ra ở địa chỉ …/?owner -->
+  <dialog class="login-box" aria-labelledby="login-question">
+    <form>
+      <p id="login-question"></p>
+      <input class="login-token" type="password" autocomplete="off" spellcheck="false"
+             placeholder="github_pat_…" aria-label="GitHub token">
+      <div class="login-note" role="status"></div>
+      <div class="box-actions">
+        <button type="button" value="close">Close</button>
+        <button type="button" value="logout" class="danger">Log out</button>
+        <button type="submit" value="login" class="main">Log in</button>
       </div>
     </form>
   </dialog>
 
   <div class="backrooms-hint" id="backrooms-hint" aria-hidden="true">Scroll to the Backrooms?</div>
+
+  <!-- Đọc / ghi bài viết (file riêng: prototype/store.js) -->
+  <script src="store.js"></script>
 
   <script>
     /*
@@ -734,19 +819,117 @@
 
   <script>
     /*
-     * CHẾ ĐỘ VIẾT
+     * BÀI VIẾT: tải danh sách bài (qua NoteStore, file store.js) rồi vẽ ra trang.
+     * Mỗi bài: tựa bài (cũng là link tới chính bài đó: …/#id), ngày viết, các đoạn văn.
+     * Chữ của bài được đặt vào trang dưới dạng VĂN BẢN, không phải HTML: lỡ trong bài có
+     * "<script>" thì nó cũng chỉ hiện ra như chữ thường, không chạy được.
+     * Khi Khoa đã đăng nhập (thẻ <html> có class "owner"), cạnh ngày có thêm chữ "Edit".
+     */
+    const NotePosts = (() => {
+      const html = document.documentElement;
+      const box = document.querySelector('.posts');
+      let list = [];
+
+      // "2026-12-22T21:05:00+07:00" → "22.12.2026" (đúng ngày lúc viết, không đổi múi giờ)
+      function formatDate(iso) {
+        const [y, m, d] = String(iso).slice(0, 10).split('-');
+        return `${d}.${m}.${y}`;
+      }
+
+      function el(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+
+      // Nội dung bài: dòng trống ngăn các đoạn văn; xuống dòng đơn được giữ nguyên
+      function paragraphs(body) {
+        return String(body || '').split(/\n\s*\n/).filter(s => s.trim()).map(chunk => {
+          const p = el('p');
+          chunk.trim().split('\n').forEach((line, i) => {
+            if (i) p.append(el('br'));
+            p.append(document.createTextNode(line));
+          });
+          return p;
+        });
+      }
+
+      function renderPost(post) {
+        const article = el('article', 'post');
+        article.id = post.id;
+        const title = el('h2', 'post-title');
+        const link = el('a', 'post-link', post.title);
+        link.href = `#${post.id}`;
+        title.append(link);
+        const meta = el('div', 'post-meta');
+        const date = el('time', 'post-date', formatDate(post.date));
+        date.dateTime = post.date;
+        meta.append(date);
+        if (html.classList.contains('owner')) {
+          const edit = el('button', 'edit-btn', 'Edit');
+          edit.type = 'button';
+          edit.dataset.id = post.id;
+          meta.append(edit);
+        }
+        article.append(title, meta, ...paragraphs(post.body));
+        return article;
+      }
+
+      function render(next) {
+        list = next;
+        box.replaceChildren(...list.map(renderPost));
+      }
+
+      // Mở link tới một bài (…/#id): cuộn tới bài đó khi đã vẽ xong
+      function jumpToHash() {
+        const id = decodeURIComponent(location.hash.slice(1));
+        const target = id && document.getElementById(id);
+        if (target && box.contains(target)) target.scrollIntoView({ block: 'start' });
+      }
+
+      function load() {
+        return NoteStore.loadPosts().then(render, () => {
+          box.replaceChildren(el('p', 'posts-note', "Couldn't load posts. Try reloading the page."));
+        });
+      }
+
+      const ready = load().then(jumpToHash);
+
+      return {
+        ready,                                  // xong lần tải đầu tiên
+        load,                                   // tải lại (ví dụ sau khi Khoa đăng nhập)
+        render,
+        all: () => list,
+        byId: id => list.find(p => p.id === id),
+      };
+    })();
+  </script>
+
+  <script>
+    /*
+     * CHẾ ĐỘ VIẾT + CÔNG CỤ CỦA KHOA
      *
-     * Bấm "create":
+     * Công cụ (Create, Publish / Save, exit, Edit, Delete) chỉ được TẠO RA khi Khoa đã đăng
+     * nhập trên máy này; khách không có các nút đó trên trang. Nhưng khoá thật nằm ở GitHub:
+     * không có token thì mọi lần ghi đều bị từ chối (xem store.js).
+     *
+     * Đăng nhập: mở …/prototype/?owner, dán token, bấm Log in. Mở lại link đó để Log out.
+     *
+     * Bấm "Create" (bài mới) hoặc "Edit" (một bài đã đăng):
      *   1. các bài đang hiện trượt xuống, ra khỏi tờ giấy;
      *   2. bài viết được ẩn hẳn, trang về đầu; tờ giấy hạ nhẹ về chỗ ban đầu (không giật);
-     *   3. còn lại tựa đề nhỏ ở góc trái, nút "exit" ở góc phải, phần dưới là vùng soạn thảo.
-     *      Ô soạn thảo lấp kín tờ giấy và cao thêm theo số dòng, nên chỉ cuộn được
-     *      khi chữ dài quá phần nhìn thấy.
-     * Bấm "exit" (hoặc Esc):
-     *   - nếu chữ khác bản nháp đã lưu: hỏi "Save draft?" (Save / Discard; Esc hoặc bấm ra
-     *     ngoài hộp = ở lại viết tiếp);
-     *   - rồi bài viết trượt từ dưới lên, trang quay về đúng chỗ đang đọc lúc bấm create.
-     * Bản nháp lưu trong trình duyệt (localStorage): chỉ máy đang dùng thấy, chưa đăng đi đâu.
+     *   3. còn lại tựa đề nhỏ ở góc trái, "Publish" (hoặc "Save") và "exit" ở góc phải,
+     *      phía dưới là ô tựa bài và ô nội dung. Ô nội dung lấp kín tờ giấy và cao thêm
+     *      theo số dòng, nên chỉ cuộn được khi chữ dài quá phần nhìn thấy.
+     * Bấm "Publish" / "Save": gửi lên GitHub (store.js); xong thì thoát và hiện bài.
+     *   Lỗi thì chữ vẫn ở trong ô và đã được giữ làm bản nháp.
+     * Bấm "Delete" (cuối trang viết, chỉ khi sửa bài đã đăng): hỏi lại rồi mới xoá.
+     * Bấm "exit" (hoặc Esc): nếu chữ khác bản đã lưu thì hỏi "Save draft?" (Save / Discard;
+     *   Esc hoặc bấm ra ngoài hộp = ở lại viết tiếp); rồi bài viết trượt từ dưới lên, trang
+     *   quay về đúng chỗ đang đọc.
+     * Bản nháp lưu trong trình duyệt (localStorage), riêng cho bài mới và cho từng bài đang sửa:
+     *   chỉ máy đang dùng thấy, chưa đăng đi đâu.
      */
     (() => {
       // ---- Các thông số có thể chỉnh ----
@@ -754,38 +937,166 @@
       const IN_MS = 450;           // bài viết trượt về (chậm dần)
       const SETTLE_MS = 350;       // tờ giấy hạ / nâng về chỗ
       const FADE_MS = 200;         // chữ đang viết mờ đi khi thoát
-      const DRAFT_KEY = 'notefound:draft';
+      const STATUS_MS = 4000;      // dòng trạng thái hiện bao lâu
+      const ERROR_MS = 9000;       // dòng báo lỗi hiện bao lâu
+      const DRAFT_PREFIX = 'notefound:draft:';   // + "new" (bài mới) hoặc id bài đang sửa
+      const OLD_DRAFT_KEY = 'notefound:draft';   // bản nháp kiểu cũ (chỉ có nội dung)
 
       const html = document.documentElement;
       const page = document.querySelector('.page');
       const masthead = document.querySelector('.masthead');
       const posts = document.querySelector('.posts');
       const writer = document.querySelector('.writer');
+      const titleEl = document.querySelector('.editor-title');
       const editor = document.querySelector('.editor');
-      const btn = document.querySelector('.mode-btn');
-      const box = document.querySelector('.draft-box');
+      const askBox = document.querySelector('.ask-box');
+      const askQuestion = askBox.querySelector('#ask-question');
+      const askActions = askBox.querySelector('.box-actions');
+      const loginBox = document.querySelector('.login-box');
+      const loginForm = loginBox.querySelector('form');
+      const loginQuestion = loginBox.querySelector('#login-question');
+      const tokenInput = loginBox.querySelector('.login-token');
+      const loginNote = loginBox.querySelector('.login-note');
+      const loginBtn = loginBox.querySelector('[value="login"]');
+      const logoutBtn = loginBox.querySelector('[value="logout"]');
+      const closeLoginBtn = loginBox.querySelector('[value="close"]');
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const ms = t => (reduceMotion ? 0 : t);
 
       let mode = 'reading';        // reading → entering → writing → leaving → reading
-      let savedY = 0;              // vị trí cuộn lúc bấm create
-      let draft = '';              // bản nháp đang lưu trong trình duyệt
+      let savedY = 0;              // vị trí cuộn lúc bấm Create / Edit
+      let editingId = null;        // id bài đang sửa; null = bài mới
+      let original = { title: '', body: '' };   // nội dung lúc mở (bài đã đăng, hoặc trống)
+      let baseline = original;     // bản đã lưu gần nhất (bản nháp, hoặc bản gốc)
+      let busy = false;            // đang gửi lên GitHub
 
-      // ---- Bản nháp (trình duyệt có thể chặn localStorage, ví dụ chế độ ẩn danh: bỏ qua) ----
-      function readDraft() {
-        try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; }
+      // ================= Công cụ: chỉ tạo ra khi là Khoa =================
+      let tools = null, createBtn = null, publishBtn = null, deleteBtn = null;
+
+      function makeButton(cls, text) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = cls;
+        b.textContent = text;
+        return b;
       }
-      function writeDraft(text) {
-        draft = text;
+
+      function setOwner(on) {
+        if (on && !tools) {
+          tools = document.createElement('div');
+          tools.className = 'tools';
+          publishBtn = makeButton('tool publish-btn', 'Publish');
+          createBtn = makeButton('tool mode-btn', 'Create');
+          tools.append(publishBtn, createBtn);
+          masthead.append(tools);
+          deleteBtn = makeButton('delete-btn', 'Delete');
+          deleteBtn.hidden = true;
+          writer.append(deleteBtn);
+          createBtn.addEventListener('click', () => (mode === 'reading' ? enter(null) : requestExit()));
+          publishBtn.addEventListener('click', send);
+          deleteBtn.addEventListener('click', removePost);
+        } else if (!on && tools) {
+          tools.remove();
+          deleteBtn.remove();
+          tools = createBtn = publishBtn = deleteBtn = null;
+        }
+        html.classList.toggle('owner', on);
+        NotePosts.render(NotePosts.all());      // vẽ lại để thêm / bỏ chữ Edit
+      }
+
+      // Bấm "Edit" cạnh ngày của một bài
+      posts.addEventListener('click', e => {
+        const edit = e.target.closest && e.target.closest('.edit-btn');
+        if (edit && tools && mode === 'reading') enter(edit.dataset.id);
+      });
+
+      // ================= Dòng trạng thái =================
+      let statusEl = null, statusTimer = 0;
+      // kind: '' (tự ẩn sau STATUS_MS), 'wait' (giữ tới khi có tin mới), 'error' (đỏ, lâu hơn)
+      function say(text, kind = '') {
+        if (!statusEl) {
+          statusEl = document.createElement('div');
+          statusEl.className = 'status';
+          statusEl.setAttribute('role', 'status');
+          document.body.append(statusEl);
+        }
+        statusEl.textContent = text;
+        statusEl.className = 'status show' + (kind === 'error' ? ' error' : '');
+        clearTimeout(statusTimer);
+        if (kind !== 'wait') {
+          statusTimer = setTimeout(() => statusEl.classList.remove('show'),
+            kind === 'error' ? ERROR_MS : STATUS_MS);
+        }
+      }
+
+      // Lỗi từ store.js → câu báo cho Khoa
+      function explain(err, keptDraft) {
+        const kept = keptDraft ? ' Your text is kept as a draft.' : '';
+        switch (err && err.kind) {
+          case 'network': return "Couldn't reach GitHub." + kept;
+          case 'auth': return 'Your token is no longer valid. Log in again at ?owner.' + kept;
+          case 'forbidden': return "This token can't write to the repo (it needs “Contents: Read and write”)." + kept;
+          case 'missing': return 'This post no longer exists (deleted on another device?).' + kept;
+          default: return `GitHub refused (${err && err.message}).` + kept;
+        }
+      }
+
+      // ================= Hộp hỏi =================
+      // buttons: [[giá trị, chữ trên nút, class, có được chọn sẵn không], …] → Promise(giá trị đã bấm)
+      // Esc hoặc bấm ra ngoài hộp → ''.
+      function ask(question, buttons) {
+        askQuestion.textContent = question;
+        askActions.replaceChildren(...buttons.map(([value, label, cls, preselect]) => {
+          const b = document.createElement('button');
+          b.value = value;
+          b.textContent = label;
+          if (cls) b.className = cls;
+          if (preselect) b.autofocus = true;    // nút được chọn sẵn: lỡ nhấn Enter cũng an toàn
+          return b;
+        }));
+        askBox.returnValue = '';
+        askBox.showModal();
+        return new Promise(resolve => {
+          askBox.addEventListener('close', () => resolve(askBox.returnValue), { once: true });
+        });
+      }
+      askBox.addEventListener('click', e => { if (e.target === askBox) askBox.close(''); });
+
+      // ================= Bản nháp =================
+      const draftKey = () => DRAFT_PREFIX + (editingId || 'new');
+      const same = (a, b) => a.title === b.title && a.body === b.body;
+      // Chữ trong hai ô (bỏ khoảng trắng thừa ở hai đầu)
+      const current = () => ({ title: titleEl.value.trim(), body: editor.value.trim() });
+      const unsaved = () => !same(current(), baseline);
+
+      // (trình duyệt có thể chặn localStorage, ví dụ chế độ ẩn danh: khi đó bỏ qua)
+      function readDraft() {
         try {
-          if (text) localStorage.setItem(DRAFT_KEY, text);
-          else localStorage.removeItem(DRAFT_KEY);
+          let raw = localStorage.getItem(draftKey());
+          if (raw === null && !editingId) {                  // chuyển bản nháp kiểu cũ sang kiểu mới
+            const old = localStorage.getItem(OLD_DRAFT_KEY);
+            if (old) {
+              raw = JSON.stringify({ title: '', body: old });
+              localStorage.setItem(draftKey(), raw);
+            }
+            localStorage.removeItem(OLD_DRAFT_KEY);
+          }
+          if (!raw) return null;
+          const d = JSON.parse(raw);
+          return { title: String(d.title || ''), body: String(d.body || '') };
+        } catch { return null; }
+      }
+      // Lưu bản nháp; null (hoặc trùng bản gốc) = xoá bản nháp
+      function writeDraft(content) {
+        const keep = Boolean(content) && !same(content, original);
+        baseline = keep ? content : original;
+        try {
+          if (keep) localStorage.setItem(draftKey(), JSON.stringify(content));
+          else localStorage.removeItem(draftKey());
         } catch { /* không lưu được thì thôi */ }
       }
-      // Chữ trong ô; toàn khoảng trắng thì coi như trống
-      const current = () => (editor.value.trim() ? editor.value : '');
-      const unsaved = () => current() !== draft;
 
+      // ================= Bố cục khi viết =================
       function setMode(next) {
         mode = next;
         window.dispatchEvent(new Event('modechange'));   // báo script tựa đề
@@ -804,13 +1115,14 @@
         }
       }
 
-      // Ô soạn thảo cao bằng nội dung (ít chữ thì lấp kín tờ giấy, nhờ CSS flex).
-      // Đặt "auto" để đo lại có thể làm trang ngắn đi một khoảnh khắc và trình duyệt kéo
+      // Ô cao bằng nội dung. Ô nội dung: chữ còn vừa phần lấp kín (CSS flex) thì không đặt
+      // chiều cao, tránh làm tròn số làm trang dư ra 1px và cuộn được.
+      // Đặt lại chiều cao để đo có thể làm trang ngắn đi một khoảnh khắc và trình duyệt kéo
       // vị trí cuộn lên, nên giữ lại vị trí cuộn rồi trả về.
-      // Chữ còn vừa trong phần lấp kín thì không đặt chiều cao (tránh làm tròn số làm
-      // trang dư ra 1px và cuộn được).
       function fit() {
         const y = window.scrollY;
+        titleEl.style.height = '';
+        titleEl.style.height = titleEl.scrollHeight + 'px';
         editor.style.height = '';
         if (editor.scrollHeight > editor.clientHeight + 1) {
           editor.style.height = editor.scrollHeight + 'px';
@@ -818,26 +1130,44 @@
         if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
       }
 
-      // Đang gõ ở cuối bài mà dòng mới lọt xuống dưới mép màn hình: cuộn theo
-      function followCaret() {
-        if (editor.selectionEnd < editor.value.length) return;   // đang sửa giữa bài: để yên
-        const over = editor.getBoundingClientRect().bottom - (window.innerHeight - 16);
+      // Đang gõ ở cuối ô mà dòng mới lọt xuống dưới mép màn hình: cuộn theo
+      function followCaret(field) {
+        if (field.selectionEnd < field.value.length) return;   // đang sửa giữa chừng: để yên
+        const over = field.getBoundingClientRect().bottom - (window.innerHeight - 16);
         if (over > 0) window.scrollBy({ top: over, behavior: 'instant' });
       }
 
-      // ---- Vào chế độ viết ----
-      function enter() {
-        if (mode !== 'reading') return;
+      function setBusy(on) {
+        busy = on;
+        for (const b of [publishBtn, createBtn, deleteBtn]) if (b) b.disabled = on;
+        titleEl.readOnly = editor.readOnly = on;
+      }
+
+      // ================= Vào chế độ viết =================
+      // id = null: bài mới (Create); id của một bài: sửa bài đó (Edit)
+      function enter(id) {
+        if (mode !== 'reading' || !tools) return;
+        const post = id ? NotePosts.byId(id) : null;
+        if (id && !post) return;
+        editingId = post ? post.id : null;
+        original = post ? { title: post.title, body: post.body } : { title: '', body: '' };
+        const draft = readDraft();
+        baseline = draft || original;
+        titleEl.value = baseline.title;
+        editor.value = baseline.body;
         savedY = window.scrollY;
-        draft = readDraft();
-        editor.value = draft;
-        btn.textContent = 'exit';
+        createBtn.textContent = 'exit';
+        publishBtn.textContent = post ? 'Save' : 'Publish';
+        deleteBtn.hidden = !post;
         html.classList.add('editing', 'moving');
         setMode('entering');
+        if (draft && post) say('Restored your unsaved changes to this post.');
         // Đặt con trỏ vào ô NGAY lúc bấm (điện thoại chỉ mở bàn phím nếu làm ngay trong
         // lúc bấm), không cho trình duyệt tự cuộn tới ô; ô vẫn trong suốt tới khi hiện ra.
-        editor.focus({ preventScroll: true });
-        editor.setSelectionRange(editor.value.length, editor.value.length);
+        // Chưa có tựa thì con trỏ ở ô tựa, có rồi thì ở cuối nội dung.
+        const field = titleEl.value ? editor : titleEl;
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(field.value.length, field.value.length);
 
         const slide = posts.animate(
           [{ transform: 'translateY(0)' }, { transform: `translateY(${window.innerHeight}px)` }],
@@ -855,37 +1185,90 @@
         });
       }
 
-      // ---- Thoát: hỏi lưu nháp nếu cần ----
-      function requestExit() {
-        if (mode !== 'writing' || box.open) return;
-        if (!unsaved()) { leave(); return; }
-        box.returnValue = '';
-        box.showModal();
+      // ================= Publish / Save =================
+      async function send() {
+        if (mode !== 'writing' || busy) return;
+        const content = current();
+        if (!content.title) {
+          say('Add a title first.');
+          titleEl.focus({ preventScroll: true });
+          return;
+        }
+        writeDraft(content);     // giữ sẵn bản nháp: lỗi hay đóng tab giữa chừng cũng không mất chữ
+        setBusy(true);
+        say(editingId ? 'Saving…' : 'Publishing…', 'wait');
+        try {
+          let list, jumpTo = null;
+          if (editingId) {
+            list = await NoteStore.update(editingId, content);
+          } else {
+            const result = await NoteStore.publish(content);
+            list = result.posts;
+            jumpTo = result.id;                           // bài mới: cuộn tới bài đó
+          }
+          writeDraft(null);
+          say(editingId ? 'Saved. Live on the site in about a minute.'
+                        : 'Published. Live on the site in about a minute.');
+          setBusy(false);
+          leave({ list, jumpTo });
+        } catch (err) {
+          setBusy(false);
+          say(explain(err, true), 'error');
+        }
       }
 
-      box.addEventListener('close', () => {
-        if (box.returnValue === 'save') { writeDraft(current()); leave(); }
-        else if (box.returnValue === 'discard') { writeDraft(''); leave(); }
-        else editor.focus({ preventScroll: true });     // Esc / bấm ra ngoài: viết tiếp
-      });
-      // Bấm vào phần mờ quanh hộp (chính thẻ dialog, ngoài khung chữ) = ở lại viết tiếp
-      box.addEventListener('click', e => { if (e.target === box) box.close(''); });
+      // ================= Delete =================
+      async function removePost() {
+        if (mode !== 'writing' || busy || !editingId) return;
+        const answer = await ask('Delete this post?',
+          [['cancel', 'Cancel', '', true], ['delete', 'Delete', 'danger']]);
+        if (answer !== 'delete') { editor.focus({ preventScroll: true }); return; }
+        setBusy(true);
+        say('Deleting…', 'wait');
+        try {
+          const list = await NoteStore.remove(editingId);
+          writeDraft(null);
+          say('Deleted. Gone from the site in about a minute.');
+          setBusy(false);
+          leave({ list });
+        } catch (err) {
+          setBusy(false);
+          say(explain(err, false), 'error');
+        }
+      }
 
-      function leave() {
+      // ================= Thoát =================
+      async function requestExit() {
+        if (mode !== 'writing' || busy || askBox.open) return;
+        if (!unsaved()) { leave(); return; }
+        const answer = await ask('Save draft?', [['discard', 'Discard'], ['save', 'Save', 'main', true]]);
+        if (answer === 'save') { writeDraft(current()); leave(); }
+        else if (answer === 'discard') { writeDraft(null); leave(); }
+        else editor.focus({ preventScroll: true });     // Esc / bấm ra ngoài: viết tiếp
+      }
+
+      // list: danh sách bài mới (sau Publish / Save / Delete) để vẽ lại;
+      // jumpTo: id bài cần cuộn tới (bài vừa đăng). Không có thì về đúng chỗ đang đọc.
+      function leave({ list = null, jumpTo = null } = {}) {
         setMode('leaving');
+        titleEl.blur();
         editor.blur();
         writer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms(FADE_MS), fill: 'forwards' })
           .finished.then(fade => {
             keepPageStill(() => {
               html.classList.add('moving');
               html.classList.remove('writing', 'editing');   // ẩn hẳn vùng soạn thảo
-              btn.textContent = 'create';
+              if (createBtn) createBtn.textContent = 'Create';
+              if (list) NotePosts.render(list);
               posts.hidden = false;
-              window.scrollTo({ top: savedY, behavior: 'instant' });
+              let y = savedY;
+              const target = jumpTo && document.getElementById(jumpTo);
+              if (target) y = target.getBoundingClientRect().top + window.scrollY - masthead.offsetHeight - 16;
+              window.scrollTo({ top: y, behavior: 'instant' });
             });
             fade.cancel();
-            editor.value = '';
-            editor.style.height = '';
+            titleEl.value = editor.value = '';
+            titleEl.style.height = editor.style.height = '';
             window.dispatchEvent(new Event('modechange'));   // tựa đề tính lại theo vị trí cuộn
             const slide = posts.animate(
               [{ transform: `translateY(${window.innerHeight}px)` }, { transform: 'translateY(0)' }],
@@ -895,16 +1278,27 @@
           .then(() => {
             html.classList.remove('moving');
             setMode('reading');
+            if (tools && !NoteStore.isOwner()) setOwner(false);   // token hỏng lúc đang viết
           });
       }
 
-      btn.addEventListener('click', () => (mode === 'reading' ? enter() : requestExit()));
-
-      editor.addEventListener('input', () => { fit(); followCaret(); });
+      // ================= Gõ phím =================
+      titleEl.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.isComposing) {      // Enter ở ô tựa: xuống ô nội dung
+          e.preventDefault();
+          editor.focus({ preventScroll: true });
+          editor.setSelectionRange(0, 0);
+        }
+      });
+      titleEl.addEventListener('input', () => {
+        if (titleEl.value.includes('\n')) titleEl.value = titleEl.value.replace(/\s*\n\s*/g, ' ');
+        fit();
+      });
+      editor.addEventListener('input', () => { fit(); followCaret(editor); });
       window.addEventListener('resize', () => { if (mode === 'writing') fit(); });
 
       document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && !e.isComposing && mode === 'writing' && !box.open) {
+        if (e.key === 'Escape' && !e.isComposing && mode === 'writing' && !askBox.open && !loginBox.open) {
           e.preventDefault();
           requestExit();
         }
@@ -912,11 +1306,75 @@
 
       // Đóng tab / tải lại trang khi còn chữ chưa lưu: trình duyệt hiện thông báo "Rời trang này?"
       window.addEventListener('beforeunload', e => {
-        if (html.classList.contains('editing') && unsaved()) {
+        if (html.classList.contains('editing') && (unsaved() || busy)) {
           e.preventDefault();
           e.returnValue = '';
         }
       });
+
+      // ================= Đăng nhập (…/?owner) =================
+      function loginError(err) {
+        switch (err && err.kind) {
+          case 'auth': return "That token isn't valid (or has expired).";
+          case 'forbidden': return "This token can't write to MyLegacy (it needs “Contents: Read and write”).";
+          case 'network': return "Couldn't reach GitHub. Check your connection.";
+          default: return `GitHub said ${err && err.message}.`;
+        }
+      }
+      function note(text, isError = false) {
+        loginNote.textContent = text;
+        loginNote.className = 'login-note' + (isError ? ' error' : '');
+      }
+      function openLogin() {
+        const on = NoteStore.isOwner();
+        loginQuestion.textContent = on ? 'You are logged in on this device.' : 'Paste your GitHub token';
+        tokenInput.hidden = loginBtn.hidden = on;
+        logoutBtn.hidden = !on;
+        note('');
+        loginBox.showModal();
+        if (!on) tokenInput.focus();
+      }
+      // Đóng hộp thì bỏ "?owner" khỏi địa chỉ, để tải lại trang không hiện hộp lần nữa
+      loginBox.addEventListener('close', () => {
+        tokenInput.value = '';
+        history.replaceState(null, '', location.pathname + location.hash);
+      });
+      closeLoginBtn.addEventListener('click', () => loginBox.close());
+      loginBox.addEventListener('click', e => { if (e.target === loginBox) loginBox.close(); });
+      loginForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (NoteStore.isOwner() || loginBtn.disabled) return;
+        loginBtn.disabled = true;
+        note('Checking…');
+        try {
+          await NoteStore.login(tokenInput.value);
+          loginBox.close();
+          setOwner(true);
+          NotePosts.load();                       // tải lại bài qua API (bản mới nhất)
+          say('Logged in. Create and Edit are ready.');
+        } catch (err) {
+          note(loginError(err), true);
+        } finally {
+          loginBtn.disabled = false;
+        }
+      });
+      logoutBtn.addEventListener('click', () => {
+        NoteStore.logout();
+        loginBox.close();
+        if (mode === 'reading') setOwner(false);
+        say('Logged out on this device.');
+      });
+
+      // ================= Lúc mở trang =================
+      setOwner(NoteStore.isOwner());
+      // Token hỏng / hết hạn (phát hiện khi tải bài): bỏ công cụ, báo cho Khoa
+      NotePosts.ready.then(() => {
+        if (tools && !NoteStore.isOwner() && mode === 'reading') {
+          setOwner(false);
+          say('Logged out: your token is no longer valid. Log in again at ?owner.', 'error');
+        }
+      });
+      if (new URLSearchParams(location.search).has('owner')) openLogin();
     })();
   </script>
 
