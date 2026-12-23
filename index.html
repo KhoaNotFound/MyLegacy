@@ -248,6 +248,7 @@
       font-size: 0.9rem;
     }
     .post-date { font-weight: 300; }
+    .post-pinned { font-weight: 300; }   /* chữ "pinned" cạnh ngày của bài đang ghim (ai cũng thấy) */
     .posts-note { font-weight: 300; font-style: italic; }   /* "Couldn't load posts" */
 
     .post p {
@@ -366,8 +367,9 @@
     html.writing .publish-btn,
     html.writing .image-btn { display: inline-block; }
 
-    /* Chữ "Edit" cạnh ngày của mỗi bài (chỉ Khoa thấy): xanh lá, mảnh */
-    .edit-btn {
+    /* Chữ "Edit" và "Pin" / "Unpin" cạnh ngày của mỗi bài (chỉ Khoa thấy): xanh lá, mảnh */
+    .edit-btn,
+    .pin-btn {
       padding: 0;
       border: 0;
       background: none;
@@ -377,7 +379,8 @@
       color: var(--green);
       cursor: pointer;
     }
-    @media (hover: hover) { .edit-btn:hover { font-weight: 500; } }
+    @media (hover: hover) { .edit-btn:hover, .pin-btn:hover { font-weight: 500; } }
+    .pin-btn:disabled { opacity: 0.45; cursor: default; }   /* đang gửi lên Supabase */
 
     /*
      * CHẾ ĐỘ VIẾT (class trên thẻ <html>, do script "CHẾ ĐỘ VIẾT" bật / tắt):
@@ -929,7 +932,9 @@
      * Mỗi bài: tựa bài (cũng là link tới chính bài đó: …/#id), ngày viết, các đoạn văn.
      * Chữ của bài được đặt vào trang dưới dạng VĂN BẢN, không phải HTML: lỡ trong bài có
      * "<script>" thì nó cũng chỉ hiện ra như chữ thường, không chạy được.
-     * Khi Khoa đã đăng nhập (thẻ <html> có class "owner"), cạnh ngày có thêm chữ "Edit".
+     * Khi Khoa đã đăng nhập (thẻ <html> có class "owner"), cạnh ngày có thêm chữ "Edit"
+     * và "Pin" (hoặc "Unpin" ở bài đang ghim).
+     * Bài đang ghim nằm trên cùng (store.js xếp sẵn) và có chữ "pinned" cạnh ngày.
      */
     const NotePosts = (() => {
       const html = document.documentElement;
@@ -1000,11 +1005,17 @@
         const date = el('time', 'post-date', formatDate(post.date));
         date.dateTime = post.date;
         meta.append(date);
+        if (post.pinned) meta.append(el('span', 'post-pinned', 'pinned'));
         if (html.classList.contains('owner')) {
           const edit = el('button', 'edit-btn', 'Edit');
           edit.type = 'button';
           edit.dataset.id = post.id;
-          meta.append(edit);
+          // Bài đang ghim: "Unpin" (bỏ ghim). Bài khác: "Pin" (ghim bài này, bỏ ghim bài cũ).
+          const pin = el('button', 'pin-btn', post.pinned ? 'Unpin' : 'Pin');
+          pin.type = 'button';
+          pin.dataset.id = post.id;
+          if (post.pinned) pin.dataset.pinned = '1';
+          meta.append(edit, pin);
         }
         article.append(title, meta, ...paragraphs(post.body));
         if (post.image && post.image.url) article.append(image(post.image));
@@ -1045,7 +1056,7 @@
     /*
      * CHẾ ĐỘ VIẾT + CÔNG CỤ CỦA KHOA
      *
-     * Công cụ (Create, Publish / Save, exit, Edit, Delete) chỉ được TẠO RA khi Khoa đã đăng
+     * Công cụ (Create, Publish / Save, exit, Edit, Pin, Delete) chỉ được TẠO RA khi Khoa đã đăng
      * nhập trên máy này; khách không có các nút đó trên trang. Nhưng khoá thật nằm ở Supabase:
      * không phải tài khoản của Khoa thì mọi lần ghi đều bị từ chối (xem store.js).
      *
@@ -1158,6 +1169,33 @@
       posts.addEventListener('click', e => {
         const edit = e.target.closest && e.target.closest('.edit-btn');
         if (edit && tools && mode === 'reading') enter(edit.dataset.id);
+      });
+
+      /*
+       * Bấm "Pin" / "Unpin" cạnh ngày của một bài (chỉ lúc đang đọc, không lúc đang viết).
+       * Pin: bài này lên đầu trang, bài đang ghim (nếu có) tự về đúng chỗ theo ngày.
+       * Xong thì vẽ lại danh sách và cuộn tới bài vừa ghim (nó vừa nhảy lên trên cùng).
+       */
+      let pinning = false;
+      posts.addEventListener('click', async e => {
+        const pin = e.target.closest && e.target.closest('.pin-btn');
+        if (!pin || !tools || mode !== 'reading' || pinning) return;
+        const id = pin.dataset.id;
+        const unpin = pin.dataset.pinned === '1';
+        pinning = true;
+        posts.querySelectorAll('.pin-btn').forEach(b => { b.disabled = true; });
+        try {
+          NotePosts.render(unpin ? await NoteStore.unpin() : await NoteStore.pin(id));
+          say(unpin ? 'Unpinned.' : 'Pinned. It now sits at the top.');
+          const target = document.getElementById(id);
+          if (target) target.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
+        } catch (err) {
+          posts.querySelectorAll('.pin-btn').forEach(b => { b.disabled = false; });
+          say(explain(err, false), 'error');
+          if (err && err.kind === 'missing') NotePosts.load();   // bài đã bị xoá ở máy khác: tải lại
+        } finally {
+          pinning = false;
+        }
       });
 
       // ================= Dòng trạng thái =================
@@ -1590,8 +1628,11 @@
     const POINTS_PER_LINE = 9;   // nhiều điểm = nét dài, nhiều vòng hơn
     const LINE_WIDTH = LINE_PX;  // độ dày nét (px), cố định suốt chiều dài nét; cũng là độ dày khung bài
     const SPEED = 0.0012;        // tốc độ, tính theo kích thước màn hình
-    const TURN = 0.006;          // mức "bẻ lái" ngẫu nhiên (càng lớn càng loạn)
-    const SEGMENT_MAX = 0.3;     // khoảng cách tối đa giữa 2 điểm liền kề (theo cạnh ngắn màn hình)
+    const TURN = 0.003;          // mức "bẻ lái" ngẫu nhiên (càng lớn càng loạn)
+    const ALIGN = 0.02;          // mỗi điểm lái dần theo hướng chung của hai điểm kề bên:
+                                 // cả nét trôi như một sợi dây liền, không gập ngược
+    const SEGMENT_MIN = 0.24;    // khoảng cách tối thiểu giữa 2 điểm liền kề (theo cạnh ngắn màn hình)
+    const SEGMENT_MAX = 0.42;    // khoảng cách tối đa giữa 2 điểm liền kề (theo cạnh ngắn màn hình)
 
     const canvas = document.getElementById('scribbles');
     const ctx = canvas.getContext('2d');
@@ -1605,15 +1646,19 @@
     /*
      * XOÁY THEO TỈ LỆ VÀNG QUANH CON TRỎ CHUỘT (chỉ máy có chuột)
      *
-     * Di chuột ra vùng nền (ngoài tờ giấy): các nét dần dần, rất chậm, xếp lại thành một
-     * "bông hoa hướng dương" xoay quanh con trỏ:
-     *  - mỗi nét thành một chữ S đi qua tâm, hai cánh là XOẮN ỐC VÀNG: quay thêm 1/4 vòng
-     *    thì cách tâm xa thêm φ lần (φ = 1.618…, tỉ lệ vàng);
-     *  - 8 nét lệch nhau GÓC VÀNG 137.5° (cách hạt hoa hướng dương xếp), nên không thẳng hàng;
-     *  - nhịp thời gian cũng theo φ: ổn định dần trong ~φ⁵ ≈ 11 giây, tan trong ~φ³ ≈ 4 giây.
-     * Nhấn giữ chuột trái / phải ở vùng nền: bông xoay nhanh gấp φ³ ≈ 4.2 lần, nét chạy
-     * nhanh hơn, ổn định nhanh hơn và siết nhỏ lại 1/φ như một xoáy nước; thả ra thì nở và
-     * chậm lại từ từ.
+     * Di chuột ra vùng nền (ngoài tờ giấy): một lực vừa hút vừa xoáy kéo dần các nét vào
+     * một hình XOẮN ỐC VÀNG xoay quanh con trỏ:
+     *  - mỗi nét thành một chữ S đi qua tâm, hai cánh xoắn ra hai phía: quay thêm 1/4 vòng thì
+     *    cách tâm xa thêm φ lần (φ = 1.618…, tỉ lệ vàng); đầu cánh vươn ra ngoài màn hình;
+     *  - 8 nét lệch nhau GÓC VÀNG 137.5° (cách hạt hoa hướng dương xếp). Các xoắn ốc vàng
+     *    xoay lệch nhau không bao giờ cắt nhau (chỉ gặp ở tâm), nên 16 cánh lồng vào nhau gọn;
+     *  - cả hình xoay theo chiều làm các cánh như đang bị hút vào tâm;
+     *  - nhịp thời gian cũng theo φ: ổn định dần trong ~φ⁵ ≈ 11 giây, tan trong ~φ² ≈ 2.6 giây.
+     * Nét vẽ ra là TRỘN giữa nét hỗn loạn và đường xoắn chuẩn, theo mức ổn định: càng ổn định
+     * càng nằm đúng trên đường xoắn, tới lúc ổn định hẳn thì không còn lang thang chút nào.
+     * Nhấn giữ chuột trái / phải ở vùng nền: xoay nhanh gấp φ³ ≈ 4.2 lần, ổn định nhanh hơn và
+     * siết lại 1/φ (vòng xoắn dày hơn) như một xoáy nước; thả ra thì nở và chậm lại từ từ.
+     * Chuột đi vào tờ giấy: hình xoắn buông ra tại chỗ cũ (không bám theo chuột trong giấy).
      *
      * Hai con số "calm" (mức ổn định) và "boost" (mức tăng tốc), mỗi số từ 0 đến 1, tiến dần
      * về mục tiêu của chúng. calm = 0 thì nền chạy y như cũ.
@@ -1621,15 +1666,16 @@
     const PHI = (1 + Math.sqrt(5)) / 2;
     const GOLDEN_ANGLE = 2 * Math.PI * (1 - 1 / PHI);   // ≈ 137.5°
     const CALM_IN_S = PHI ** 5;          // ≈ 11 giây: ổn định dần (rất chậm)
-    const CALM_OUT_S = PHI ** 3;         // ≈ 4.2 giây: rời vùng nền thì tan, hỗn loạn lại
+    const CALM_OUT_S = PHI ** 2;         // ≈ 2.6 giây: rời vùng nền thì tan, hỗn loạn lại
     const BOOST_IN_S = 1 / PHI;          // ≈ 0.6 giây: nhấn chuột thì tăng tốc
     const BOOST_OUT_S = PHI;             // ≈ 1.6 giây: thả chuột thì chậm lại
     const BOOST_X = PHI ** 3;            // nhấn giữ: nhanh gấp ≈ 4.2 lần
-    const SPIN_S = PHI ** 7;             // ≈ 29 giây cho bông xoay hết một vòng (lúc bình thường)
-    const SPIRAL_R = 0.126;              // bán kính vòng trong của cánh, theo cạnh ngắn màn hình
-                                         // (vòng ngoài = SPIRAL_R × φ² ≈ 1/3 cạnh ngắn)
-    const PULL = 0.012;                  // độ mạnh lực kéo về hình bông, mỗi khung hình
-    const KEEP_WANDER = 0.1;             // khi ổn định hẳn, vẫn giữ 10% chuyển động lang thang
+    const SPIN_S = PHI ** 6;             // ≈ 18 giây cho hình xoắn xoay hết một vòng (lúc bình thường)
+    const SPIRAL_R0 = 0.04;              // cỡ vòng trong của xoắn, theo cạnh ngắn màn hình
+                                         // (càng nhỏ thì vòng xoắn càng dày)
+    const SPIRAL_SAMPLES = 480;          // số điểm vẽ mỗi nét khi xoắn (nhiều = cong mịn, không gãy)
+    const FULL_CALM = 0.85;              // calm tới mức này là nét nằm hẳn trên đường xoắn
+    const PULL = 0.012;                  // độ mạnh lực kéo các điểm neo về đường xoắn, mỗi khung hình
 
     const swirlEnabled = !reduceMotion &&
       window.matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -1659,7 +1705,7 @@
 
     // Tạo một nét: các điểm nối nhau bằng những bước ngẫu nhiên
     function makeLine(color) {
-      const step = Math.min(W, H) * 0.28;
+      const step = Math.min(W, H) * 0.33;
       let x = rand(0, W), y = rand(0, H);
       const points = [];
       for (let i = 0; i < POINTS_PER_LINE; i++) {
@@ -1732,15 +1778,32 @@
     function keepTogether(points, dt) {
       // Khi đang xếp thành bông, cánh ngoài cần đoạn dài hơn chút: nới dây theo mức ổn định
       const maxLen = SEGMENT_MAX * Math.min(W, H) * (1 + 0.5 * calm);
+      const minLen = SEGMENT_MIN * Math.min(W, H);
       for (let i = 1; i < points.length - 2; i++) {
         const a = points[i], b = points[i + 1];
         const dx = b.x - a.x, dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
         if (dist > maxLen) {
-          const k = Math.min((dist - maxLen) / dist * 0.05 * dt, 0.5);
+          const k = Math.min((dist - maxLen) / dist * 0.05 * dt * (1 - calm), 0.5);
           a.x += dx * k; a.y += dy * k;
           b.x -= dx * k; b.y -= dy * k;
+        } else if (dist < minLen && dist > 1e-6) {             // quá sát: đẩy nhẹ ra
+          const k = Math.min((minLen - dist) / dist * 0.03 * dt * (1 - calm), 0.5);
+          a.x -= dx * k; a.y -= dy * k;
+          b.x += dx * k; b.y += dy * k;
         }
+      }
+    }
+
+    // Lái theo đàn: hướng đi của mỗi điểm giữa xoay dần về hướng trung bình của hai điểm kề
+    // bên (hai đầu nét không có hướng riêng nên bỏ qua). Nhờ vậy các điểm của một nét đi gần
+    // cùng hướng, nét uốn lượn mềm thay vì bị kéo ngược gập lại.
+    function align(points, dt) {
+      const k = ALIGN * dt;
+      for (let i = 2; i < points.length - 2; i++) {
+        const p = points[i], a = points[i - 1], b = points[i + 1];
+        const avg = Math.atan2(Math.sin(a.angle) + Math.sin(b.angle), Math.cos(a.angle) + Math.cos(b.angle));
+        p.angle += Math.atan2(Math.sin(avg - p.angle), Math.cos(avg - p.angle)) * k;
       }
     }
 
@@ -1766,7 +1829,7 @@
         p.angle += diff * pull * dt;
       }
 
-      const wander = (1 - (1 - KEEP_WANDER) * calm) * (1 + (BOOST_X - 1) * boost);
+      const wander = (1 - calm) * (1 + (BOOST_X - 1) * boost);   // ổn định hẳn: hết lang thang
       const v = SPEED * Math.min(W, H) * p.speed * (reduceMotion ? 0.15 : 1) * wander;
       p.x += Math.cos(p.angle) * v * dt;
       p.y += Math.sin(p.angle) * v * dt;
@@ -1780,22 +1843,26 @@
     }
 
     /*
-     * Chỗ của điểm neo thứ k (1 → 7) của nét thứ i trong hình bông. Điểm giữa (k = 4) nằm
-     * sát tâm; điểm 5, 6, 7 đi ra theo cánh A, điểm 3, 2, 1 theo cánh B (đối diện qua tâm).
-     * Bước thứ n trên một cánh: quay thêm n × 1/4 vòng, cách tâm R × φ^(n−1).
+     * Một điểm trên đường xoắn của nét thứ i. u đi từ −1 (đầu nét) qua 0 (tâm, chỗ con trỏ)
+     * tới 1 (cuối nét): cánh A với u > 0, cánh B (đối diện qua tâm) với u < 0.
+     * Xoắn ốc vàng: góc tăng đều theo |u|, bán kính r = R0 × (φ^(q·|u|) − 1), tức cứ quay thêm
+     * 1/4 vòng thì xa tâm thêm khoảng φ lần (trừ 1 để hai cánh nối nhau mượt qua tâm).
+     * q = số phần tư vòng của mỗi cánh, chọn sao cho đầu cánh vươn ra ngoài màn hình.
      */
+    function spiralPoint(i, u) {
+      const scale = 1 - (1 - 1 / PHI) * boost;                 // nhấn giữ: siết lại 1/φ
+      const R0 = SPIRAL_R0 * Math.min(W, H) * scale;
+      const reach = Math.hypot(W, H) + 2 * EDGE_OUT;           // xa hơn góc màn hình xa nhất
+      const q = Math.log(reach / R0 + 1) / Math.log(PHI);
+      const a = Math.abs(u);
+      const r = R0 * (PHI ** (q * a) - 1);
+      const angle = phase + i * GOLDEN_ANGLE + (u < 0 ? Math.PI : 0) + q * a * Math.PI / 2;
+      return { x: pointer.x + Math.cos(angle) * r, y: pointer.y + Math.sin(angle) * r };
+    }
+
+    // Chỗ của điểm neo thứ k trên đường xoắn (điểm giữa ở tâm, các điểm khác dọc hai cánh)
     function spiralTarget(i, k, mid) {
-      const scale = 1 - (1 - 1 / PHI) * boost;                 // nhấn giữ: siết nhỏ lại 1/φ
-      const R = SPIRAL_R * Math.min(W, H) * PHI ** (i / LINE_COUNT - 0.5) * scale;
-      const base = phase + i * GOLDEN_ANGLE;                   // mỗi nét lệch một góc vàng
-      const s = k - mid;
-      if (s === 0) {                                           // điểm giữa: lệch nhẹ khỏi tâm
-        return { x: pointer.x + Math.cos(base) * R * 0.15, y: pointer.y + Math.sin(base) * R * 0.15 };
-      }
-      const n = Math.abs(s);
-      const a = base + (s > 0 ? 0 : Math.PI) + n * Math.PI / 2;
-      const r = R * PHI ** (n - 1);
-      return { x: pointer.x + Math.cos(a) * r, y: pointer.y + Math.sin(a) * r };
+      return spiralPoint(i, (k - mid) / mid);                    // cùng cách tính u như lúc vẽ
     }
 
     // calm, boost tiến dần về mục tiêu; x += (đích − x) × (1 − e^(−t/τ)): nhanh lúc đầu, chậm dần
@@ -1817,9 +1884,11 @@
     if (swirlEnabled) {
       window.addEventListener('pointermove', e => {
         if (e.pointerType !== 'mouse') return;
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
         pointer.outside = isBackground(e.target);
+        if (pointer.outside) {                    // trên tờ giấy: giữ tâm cũ, không bám theo chuột
+          pointer.x = e.clientX;
+          pointer.y = e.clientY;
+        }
       }, { passive: true });
       window.addEventListener('pointerdown', e => {
         if (e.pointerType !== 'mouse' || !isBackground(e.target)) return;
@@ -1842,13 +1911,16 @@
     // khác kiểu thường, nó không tự thắt nút hay gập nhọn khi hai điểm đi sát nhau
     // (Yuksel, Schaefer & Keyser, "On the parameterization of Catmull-Rom curves", 2009).
     // Mỗi đoạn được đổi sang đường cong Bézier để trình duyệt vẽ mịn, khử răng cưa.
-    function drawLine(line) {
+    // w: mức trộn với đường xoắn (0 = nét hỗn loạn nguyên bản, 1 = đúng đường xoắn); i: số thứ tự nét
+    function drawLine(line, w = 0, i = 0) {
       const pts = line.points;
       const n = pts.length;
       ctx.strokeStyle = line.color;
       ctx.lineWidth = LINE_WIDTH;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+
+      if (w > 0.001) { drawBlended(pts, w, i); return; }
 
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
@@ -1861,6 +1933,38 @@
         const [c1, c2] = centripetalControls(p0, p1, p2, p3);
         ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
       }
+      ctx.stroke();
+    }
+
+    // Vẽ nét trộn: lấy SPIRAL_SAMPLES điểm dọc nét hỗn loạn (trên các đoạn Bézier) và cùng
+    // chừng ấy điểm dọc đường xoắn, rồi vẽ qua điểm (1 − w)·hỗn loạn + w·xoắn.
+    // Các điểm được nối bằng đường cong qua trung điểm (không phải đoạn thẳng), nên ở vòng
+    // ngoài xa tâm, nơi các điểm thưa, nét vẫn cong mịn không gãy khúc.
+    function drawBlended(pts, w, i) {
+      const n = pts.length;
+      const per = Math.ceil(SPIRAL_SAMPLES / (n - 1));          // số điểm lấy trên mỗi đoạn
+      const out = [];
+      for (let j = 0; j < n - 1; j++) {
+        const p1 = pts[j], p2 = pts[j + 1];
+        const p0 = j > 0 ? pts[j - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+        const p3 = j < n - 2 ? pts[j + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+        const [c1, c2] = centripetalControls(p0, p1, p2, p3);
+        for (let s = j === 0 ? 0 : 1; s <= per; s++) {
+          const t = s / per, m = 1 - t;
+          // điểm trên đoạn Bézier p1 → p2
+          const bx = m * m * m * p1.x + 3 * m * m * t * c1.x + 3 * m * t * t * c2.x + t * t * t * p2.x;
+          const by = m * m * m * p1.y + 3 * m * m * t * c1.y + 3 * m * t * t * c2.y + t * t * t * p2.y;
+          // điểm tương ứng trên đường xoắn: cả nét đi từ u = −1 tới u = 1
+          const sp = spiralPoint(i, ((j + t) / (n - 1)) * 2 - 1);
+          out.push(bx + (sp.x - bx) * w, by + (sp.y - by) * w);
+        }
+      }
+      ctx.beginPath();
+      ctx.moveTo(out[0], out[1]);
+      for (let k = 2; k < out.length - 2; k += 2) {
+        ctx.quadraticCurveTo(out[k], out[k + 1], (out[k] + out[k + 2]) / 2, (out[k + 1] + out[k + 3]) / 2);
+      }
+      ctx.lineTo(out[out.length - 2], out[out.length - 1]);
       ctx.stroke();
     }
 
@@ -1892,18 +1996,22 @@
       last = now;
 
       updateSwirl(dt);
+      // mức trộn với đường xoắn: tăng mềm theo calm, tới FULL_CALM thì bằng 1
+      const c = Math.min(calm / FULL_CALM, 1);
+      const blend = c * c * (3 - 2 * c);
       ctx.clearRect(0, 0, W, H);
       for (let li = 0; li < lines.length; li++) {
         const line = lines[li];
         const pts = line.points;
         const mid = (pts.length - 1) / 2;
+        align(pts, dt);
         for (let i = 1; i < pts.length - 1; i++) {                    // các điểm giữa
           move(pts[i], dt, calm > 0.001 ? spiralTarget(li, i, mid) : null);
         }
         keepTogether(pts, dt);
         moveEdge(pts[0], pts[1], dt);                                 // hai đầu nét
         moveEdge(pts[pts.length - 1], pts[pts.length - 2], dt);
-        drawLine(line);
+        drawLine(line, blend, li);
       }
       requestAnimationFrame(frame);
     }
