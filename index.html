@@ -67,6 +67,22 @@
       color: var(--ink);
     }
 
+    /*
+     * KHÔNG CHỌN ĐƯỢC CHỮ: cả trang không bôi đen được (kể cả Ctrl + A),
+     * chỉ trừ hai ô soạn thảo lúc Khoa Create / Edit.
+     * -webkit-user-select là bản cho Safari (iPhone, iPad, Mac).
+     * Lưu ý: chỉ làm việc copy khó hơn, không giấu được nội dung (xem mã nguồn vẫn thấy).
+     */
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .editor-title,
+    .editor {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
     /* Lớp nền: canvas phủ kín màn hình, đứng yên khi cuộn trang */
     #scribbles {
       position: fixed;
@@ -1570,6 +1586,7 @@
 
     // ---- Các thông số có thể chỉnh ----
     const COLORS = LINE_PALETTE; // 8 màu nét: đặt ở script đầu trang, dùng chung với khung bài viết
+    const LINE_COUNT = COLORS.length;
     const POINTS_PER_LINE = 9;   // nhiều điểm = nét dài, nhiều vòng hơn
     const LINE_WIDTH = LINE_PX;  // độ dày nét (px), cố định suốt chiều dài nét; cũng là độ dày khung bài
     const SPEED = 0.0012;        // tốc độ, tính theo kích thước màn hình
@@ -1584,6 +1601,40 @@
     let lines = [];
 
     const rand = (a, b) => a + Math.random() * (b - a);
+
+    /*
+     * XOÁY THEO TỈ LỆ VÀNG QUANH CON TRỎ CHUỘT (chỉ máy có chuột)
+     *
+     * Di chuột ra vùng nền (ngoài tờ giấy): các nét dần dần, rất chậm, xếp lại thành một
+     * "bông hoa hướng dương" xoay quanh con trỏ:
+     *  - mỗi nét thành một chữ S đi qua tâm, hai cánh là XOẮN ỐC VÀNG: quay thêm 1/4 vòng
+     *    thì cách tâm xa thêm φ lần (φ = 1.618…, tỉ lệ vàng);
+     *  - 8 nét lệch nhau GÓC VÀNG 137.5° (cách hạt hoa hướng dương xếp), nên không thẳng hàng;
+     *  - nhịp thời gian cũng theo φ: ổn định dần trong ~φ⁵ ≈ 11 giây, tan trong ~φ³ ≈ 4 giây.
+     * Nhấn giữ chuột trái / phải ở vùng nền: bông xoay nhanh gấp φ³ ≈ 4.2 lần, nét chạy
+     * nhanh hơn, ổn định nhanh hơn và siết nhỏ lại 1/φ như một xoáy nước; thả ra thì nở và
+     * chậm lại từ từ.
+     *
+     * Hai con số "calm" (mức ổn định) và "boost" (mức tăng tốc), mỗi số từ 0 đến 1, tiến dần
+     * về mục tiêu của chúng. calm = 0 thì nền chạy y như cũ.
+     */
+    const PHI = (1 + Math.sqrt(5)) / 2;
+    const GOLDEN_ANGLE = 2 * Math.PI * (1 - 1 / PHI);   // ≈ 137.5°
+    const CALM_IN_S = PHI ** 5;          // ≈ 11 giây: ổn định dần (rất chậm)
+    const CALM_OUT_S = PHI ** 3;         // ≈ 4.2 giây: rời vùng nền thì tan, hỗn loạn lại
+    const BOOST_IN_S = 1 / PHI;          // ≈ 0.6 giây: nhấn chuột thì tăng tốc
+    const BOOST_OUT_S = PHI;             // ≈ 1.6 giây: thả chuột thì chậm lại
+    const BOOST_X = PHI ** 3;            // nhấn giữ: nhanh gấp ≈ 4.2 lần
+    const SPIN_S = PHI ** 7;             // ≈ 29 giây cho bông xoay hết một vòng (lúc bình thường)
+    const SPIRAL_R = 0.126;              // bán kính vòng trong của cánh, theo cạnh ngắn màn hình
+                                         // (vòng ngoài = SPIRAL_R × φ² ≈ 1/3 cạnh ngắn)
+    const PULL = 0.012;                  // độ mạnh lực kéo về hình bông, mỗi khung hình
+    const KEEP_WANDER = 0.1;             // khi ổn định hẳn, vẫn giữ 10% chuyển động lang thang
+
+    const swirlEnabled = !reduceMotion &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const pointer = { x: 0, y: 0, outside: false, pressed: false };
+    let calm = 0, boost = 0, phase = 0;
 
     // Đặt lại kích thước canvas theo màn hình (nét vẫn sắc trên màn hình độ phân giải cao)
     function resize() {
@@ -1679,7 +1730,8 @@
     // không được xa nhau quá SEGMENT_MAX; vượt quá thì cả hai bị kéo lại từ từ.
     // Nhờ vậy mỗi nét có chiều dài ổn định, không dài ra theo thời gian.
     function keepTogether(points, dt) {
-      const maxLen = SEGMENT_MAX * Math.min(W, H);
+      // Khi đang xếp thành bông, cánh ngoài cần đoạn dài hơn chút: nới dây theo mức ổn định
+      const maxLen = SEGMENT_MAX * Math.min(W, H) * (1 + 0.5 * calm);
       for (let i = 1; i < points.length - 2; i++) {
         const a = points[i], b = points[i + 1];
         const dx = b.x - a.x, dy = b.y - a.y;
@@ -1695,7 +1747,8 @@
     // Di chuyển mỗi điểm: đổi hướng ngẫu nhiên, bị kéo về khi đi quá xa màn hình.
     // Không đổi hướng giật cục mỗi khung hình; thay vào đó "tốc độ xoay" đổi dần,
     // nên điểm đi theo đường vòng mượt nhưng vẫn khó đoán.
-    function move(p, dt) {
+    // target: chỗ điểm nên tới khi xếp thành bông (null khi không có hiệu ứng)
+    function move(p, dt, target = null) {
       p.turn += (Math.random() - 0.5) * TURN * dt;
       p.turn *= Math.pow(0.97, dt);              // hãm lại để không xoay tít mãi
       p.angle += p.turn * dt;
@@ -1713,9 +1766,75 @@
         p.angle += diff * pull * dt;
       }
 
-      const v = SPEED * Math.min(W, H) * p.speed * (reduceMotion ? 0.15 : 1);
+      const wander = (1 - (1 - KEEP_WANDER) * calm) * (1 + (BOOST_X - 1) * boost);
+      const v = SPEED * Math.min(W, H) * p.speed * (reduceMotion ? 0.15 : 1) * wander;
       p.x += Math.cos(p.angle) * v * dt;
       p.y += Math.sin(p.angle) * v * dt;
+
+      // Kéo dần về chỗ của điểm trong hình bông (càng ổn định càng kéo mạnh)
+      if (target && calm > 0.001) {
+        const k = Math.min(PULL * calm * (1 + PHI * boost) * dt, 0.5);
+        p.x += (target.x - p.x) * k;
+        p.y += (target.y - p.y) * k;
+      }
+    }
+
+    /*
+     * Chỗ của điểm neo thứ k (1 → 7) của nét thứ i trong hình bông. Điểm giữa (k = 4) nằm
+     * sát tâm; điểm 5, 6, 7 đi ra theo cánh A, điểm 3, 2, 1 theo cánh B (đối diện qua tâm).
+     * Bước thứ n trên một cánh: quay thêm n × 1/4 vòng, cách tâm R × φ^(n−1).
+     */
+    function spiralTarget(i, k, mid) {
+      const scale = 1 - (1 - 1 / PHI) * boost;                 // nhấn giữ: siết nhỏ lại 1/φ
+      const R = SPIRAL_R * Math.min(W, H) * PHI ** (i / LINE_COUNT - 0.5) * scale;
+      const base = phase + i * GOLDEN_ANGLE;                   // mỗi nét lệch một góc vàng
+      const s = k - mid;
+      if (s === 0) {                                           // điểm giữa: lệch nhẹ khỏi tâm
+        return { x: pointer.x + Math.cos(base) * R * 0.15, y: pointer.y + Math.sin(base) * R * 0.15 };
+      }
+      const n = Math.abs(s);
+      const a = base + (s > 0 ? 0 : Math.PI) + n * Math.PI / 2;
+      const r = R * PHI ** (n - 1);
+      return { x: pointer.x + Math.cos(a) * r, y: pointer.y + Math.sin(a) * r };
+    }
+
+    // calm, boost tiến dần về mục tiêu; x += (đích − x) × (1 − e^(−t/τ)): nhanh lúc đầu, chậm dần
+    function approach(value, goal, seconds, dt) {
+      return value + (goal - value) * (1 - Math.exp(-(dt / 60) / seconds));
+    }
+    function updateSwirl(dt) {
+      const active = swirlEnabled && pointer.outside && !document.documentElement.classList.contains('intro');
+      const pressed = active && pointer.pressed;
+      boost = approach(boost, pressed ? 1 : 0, pressed ? BOOST_IN_S : BOOST_OUT_S, dt);
+      // nhấn giữ thì ổn định nhanh hơn φ³ lần
+      calm = approach(calm, active ? 1 : 0, active ? CALM_IN_S / (1 + (BOOST_X - 1) * boost) : CALM_OUT_S, dt);
+      phase += (dt / 60) * (2 * Math.PI / SPIN_S) * (1 + (BOOST_X - 1) * boost);
+    }
+
+    // ---- Chuột ----
+    // "Vùng nền": con trỏ nằm thẳng trên nền nét vẽ, không trên tờ giấy / hộp thoại / chữ
+    const isBackground = t => t === canvas || t === document.body || t === document.documentElement;
+    if (swirlEnabled) {
+      window.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.outside = isBackground(e.target);
+      }, { passive: true });
+      window.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'mouse' || !isBackground(e.target)) return;
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.outside = true;
+        pointer.pressed = true;
+        e.preventDefault();                       // không bôi đen chữ khi nhấn kéo trên nền
+      });
+      window.addEventListener('pointerup', () => { pointer.pressed = false; });
+      // Chuột phải trên nền: không hiện menu của trình duyệt (trên tờ giấy vẫn hiện bình thường)
+      window.addEventListener('contextmenu', e => { if (isBackground(e.target)) e.preventDefault(); });
+      // Chuột ra khỏi cửa sổ, hoặc chuyển sang cửa sổ khác: coi như rời vùng nền
+      document.documentElement.addEventListener('mouseleave', () => { pointer.outside = false; pointer.pressed = false; });
+      window.addEventListener('blur', () => { pointer.outside = false; pointer.pressed = false; });
     }
 
     // Vẽ một nét thành MỘT đường liền, độ dày cố định.
@@ -1772,10 +1891,15 @@
       const dt = last ? Math.min((now - last) / 16.67, 3) : 1;
       last = now;
 
+      updateSwirl(dt);
       ctx.clearRect(0, 0, W, H);
-      for (const line of lines) {
+      for (let li = 0; li < lines.length; li++) {
+        const line = lines[li];
         const pts = line.points;
-        for (let i = 1; i < pts.length - 1; i++) move(pts[i], dt);   // các điểm giữa
+        const mid = (pts.length - 1) / 2;
+        for (let i = 1; i < pts.length - 1; i++) {                    // các điểm giữa
+          move(pts[i], dt, calm > 0.001 ? spiralTarget(li, i, mid) : null);
+        }
         keepTogether(pts, dt);
         moveEdge(pts[0], pts[1], dt);                                 // hai đầu nét
         moveEdge(pts[pts.length - 1], pts[pts.length - 2], dt);
