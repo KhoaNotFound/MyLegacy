@@ -22,6 +22,8 @@
  *  - Kho ảnh không công khai: mỗi lần tải bài, trang xin Supabase "link xem có hạn".
  *    Luật trong kho chỉ cho xem ảnh của bài công khai (Khoa thì xem được tất cả).
  *
+ * GHIM BÀI: mỗi lúc tối đa 1 bài được ghim (cột pinned), bài đó nằm trên cùng danh sách.
+ *
  * Thư viện supabase-js được nạp trong index.html (thẻ <script> ngay trước file này).
  * Nguồn: Supabase Docs "Row Level Security", "Login with GitHub",
  * "JavaScript Client Library" (select / insert / update / delete, signInWithOAuth),
@@ -165,6 +167,7 @@ const NoteStore = (() => {
     body: row.body,
     visibility: row.visibility,
     image: row.image,             // { name, w, h } hoặc null; loadPosts thêm url (link xem)
+    pinned: row.pinned === true,  // bài đang được ghim (nằm trên cùng)
   });
 
   // n ký tự ngẫu nhiên a–z, 0–9
@@ -328,8 +331,9 @@ const NoteStore = (() => {
   // để trang không bị trống.
   async function loadPosts() {
     const query = () => run(db.from('posts')
-      .select('id, title, body, visibility, image, created_at, updated_at')
-      .order('created_at', { ascending: false }));
+      .select('id, title, body, visibility, image, pinned, created_at, updated_at')
+      .order('pinned', { ascending: false })              // bài ghim lên đầu,
+      .order('created_at', { ascending: false }));        // rồi tới bài mới nhất
     let rows;
     try {
       rows = await query();
@@ -419,6 +423,26 @@ const NoteStore = (() => {
         throw err;
       }
       await cleanImages(id, meta && meta.name);
+      return loadPosts();
+    },
+
+    /*
+     * Ghim một bài (bài đang ghim, nếu có, tự bỏ ghim); trả về danh sách bài.
+     * Gọi hàm pin_post trong cơ sở dữ liệu (supabase/5-pin.sql): bỏ ghim cũ và ghim mới
+     * diễn ra trong một lần, nên không bao giờ có 2 bài cùng được ghim.
+     */
+    async pin(id) {
+      await requireSession();
+      const ok = await run(db.rpc('pin_post', { post_id: id }));
+      if (ok !== true) throw nothingChanged();
+      return loadPosts();
+    },
+
+    // Bỏ ghim: không bài nào được ghim nữa; trả về danh sách bài
+    async unpin() {
+      await requireSession();
+      const ok = await run(db.rpc('pin_post', { post_id: null }));
+      if (ok !== true) throw nothingChanged();
       return loadPosts();
     },
 
